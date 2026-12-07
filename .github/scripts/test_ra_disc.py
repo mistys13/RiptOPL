@@ -17,26 +17,34 @@ def is_cxx(source):
     # src/*.cpp snippets carry C++ casts; ee_core/*.c snippets are still C
     return any(k in source for k in ('static_cast', 'reinterpret_cast', 'const_cast', 'constexpr'))
 
+def compile_checked(cmd):
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if proc.returncode:
+        # run_tests.sh prints only the tail of a failed test; keep compiler diagnostics at the end.
+        print(proc.stdout[-6000:], file=sys.stderr)
+        raise SystemExit(proc.returncode)
+
+
 def run(name, source, extra=()):
     cxx = is_cxx(source)
     path = tmp / (name + ('.cpp' if cxx else '.c'))
     path.write_text(source, encoding='utf-8')
     exe = tmp / (name + '.exe')
     if not cxx:
-        subprocess.run(['gcc', '-std=gnu99', '-Wall', '-Wextra', '-Werror', '-I', str(root),
-                        str(path), *map(str, extra), '-o', str(exe)], check=True)
+        compile_checked(['gcc', '-std=gnu99', '-Wall', '-Wextra', '-Werror', '-I', str(root),
+                         str(path), *map(str, extra), '-o', str(exe)])
     else:
         # C++ harness; sibling .c sources (md5.c) stay C and are linked in (their headers carry extern "C")
         objs = []
         for i, e in enumerate(map(str, extra)):
             if e.endswith('.c'):
                 o = str(tmp / (name + '_x%d.o' % i))
-                subprocess.run(['gcc', '-std=gnu99', '-Wall', '-Wextra', '-Werror', '-I', str(root), '-c', e, '-o', o], check=True)
+                compile_checked(['gcc', '-std=gnu99', '-Wall', '-Wextra', '-Werror', '-I', str(root), '-c', e, '-o', o])
                 objs.append(o)
             else:
                 objs.append(e)
-        subprocess.run(['g++', '-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-Wno-write-strings', '-I', str(root),
-                        str(path), *objs, '-o', str(exe)], check=True)
+        compile_checked(['g++', '-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-Wno-write-strings', '-I', str(root),
+                         str(path), *objs, '-o', str(exe)])
     subprocess.run([str(exe)], check=True)
 
 s = (root / 'src/platform/ioprp.cpp').read_text(encoding='utf-8')
