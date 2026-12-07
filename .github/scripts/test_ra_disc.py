@@ -47,7 +47,7 @@ def run(name, source, extra=()):
                          str(path), *objs, '-o', str(exe)])
     proc = subprocess.run([str(exe)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if proc.returncode:
-        raise RuntimeError(f"{name} harness failed (exit {proc.returncode}):\\n{proc.stdout[-6000:]}")
+        raise RuntimeError(f"{name} harness failed (exit {proc.returncode}):\n{proc.stdout[-6000:]}")
 
 s = (root / 'src/platform/ioprp.cpp').read_text(encoding='utf-8')
 entry = s[s.index('struct romdir_entry'):s.index('/* Pointers')]
