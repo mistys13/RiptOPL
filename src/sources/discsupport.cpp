@@ -37,7 +37,8 @@ public:
             return 0;
         if (++generation_ == 0)
             ++generation_;
-        raNetForgetPeer();
+        // The I/O worker owns Ranet's peer state; it observes this generation
+        // change and invalidates the peer on its own thread.
         return 1;
     }
     int checkCurrent(unsigned int generation) const { return generation_ == generation; }
