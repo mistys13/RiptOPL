@@ -189,6 +189,7 @@ prefix='''
 enum { '''+', '.join(labels)+''' };
 #define _l(x) "notice"
 #define SYS_DISC_CANCELLED (-4)
+#define RA_NET_CANCELLED (-10)
 #define RA_HASH_CANCELLED (-10)
 enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
@@ -234,7 +235,7 @@ static void raHashLogAdd(const char *p,const char *s,const char *h) {(void)p;(vo
 static int raAskPCCancellable(const char*h,const char*s,const char*p,char*i,int n,char*j,int m,int(*cancel)(void)) {
     (void)s;(void)p;(void)i;(void)n;(void)j;(void)m;
     assert(prepared==1); /* discCorePrepare(true) must precede RAQ1 */
-    if (cancel != NULL && cancel()) return -10;
+    if (cancel != NULL && cancel()) return RA_NET_CANCELLED;
     if (ask_result==0) {
         watch_count=1;
         strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
@@ -243,7 +244,7 @@ static int raAskPCCancellable(const char*h,const char*s,const char*p,char*i,int 
     if (cancel_on_ask) {
         cancel_on_ask=0;
         assert(discCheckCancel()==1 && cancel != NULL && cancel());
-        return -10; /* simulate a late RAQ1 reply after cancellation */
+        return RA_NET_CANCELLED; /* simulate a late RAQ1 reply after cancellation */
     }
     return ask_result;
 }
