@@ -106,6 +106,8 @@ enum { SCECdErNO=0,SCECdSecS2048=0,SCECdSpinNom=1,SCECdSpinStm=2 };
 static unsigned char iso[96*2048], payload[65536+17];
 static int pos, file_mode, raw_fail, raw_calls, raw_refuse, short_reads, mock_open_errno, cancel_calls;
 static int cancelAfterFirstChunk(void) {return ++cancel_calls >= 2;}
+static int cancelAfterLastFileRead(void) {return ++cancel_calls >= 3;}
+static int cancelAfterLastRawRead(void) {return ++cancel_calls >= 7;}
 static int mock_open(const char *p,int flags) { (void)p;(void)flags;pos=0;if(file_mode)return 7;errno=mock_open_errno;return -1; }
 static int mock_close(int fd) {(void)fd;return 0;}
 static int mock_lseek(int fd,int off,int whence) {(void)fd;if(whence==SEEK_END)return sizeof(payload);pos=off;return off;}
@@ -151,11 +153,17 @@ int main(void) {
     cancel_calls=0;strcpy(hash,"stale");
     assert(raHashDisc("cdrom0:\\SLUS_201.74;1","SLUS_201.74",hash,&cancelAfterFirstChunk)==RA_HASH_CANCELLED);
     assert(hash[0]==0 && cancel_calls==2);
+    cancel_calls=0;strcpy(hash,"stale");
+    assert(raHashDisc("cdrom0:\\SLUS_201.74;1","SLUS_201.74",hash,&cancelAfterLastFileRead)==RA_HASH_CANCELLED);
+    assert(hash[0]==0 && cancel_calls==3); /* cancellation after the final file read */
     short_reads=1;
     assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     short_reads=0;file_mode=0;raw_calls=0;
     assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     assert(raw_calls==4); /* PVD, root, 64K executable, rounded sector tail */
+    cancel_calls=0;strcpy(hash,"stale");
+    assert(raHashDisc("disc","SLUS_201.74",hash,&cancelAfterLastRawRead)==RA_HASH_CANCELLED);
+    assert(hash[0]==0 && cancel_calls==7); /* cancellation after the final raw-sector hash read */
     raw_refuse=9;
     assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     file_mode=2; /* partial filesystem read must recover using the full raw extent */
