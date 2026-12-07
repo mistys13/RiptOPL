@@ -45,7 +45,9 @@ def run(name, source, extra=()):
                 objs.append(e)
         compile_checked(['g++', '-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-Wno-write-strings', '-I', str(root),
                          str(path), *objs, '-o', str(exe)])
-    subprocess.run([str(exe)], check=True)
+    proc = subprocess.run([str(exe)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if proc.returncode:
+        raise RuntimeError(f"{name} harness failed (exit {proc.returncode}):\\n{proc.stdout[-6000:]}")
 
 s = (root / 'src/platform/ioprp.cpp').read_text(encoding='utf-8')
 entry = s[s.index('struct romdir_entry'):s.index('/* Pointers')]
