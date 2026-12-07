@@ -26,6 +26,8 @@ struct RaPatchRequest
 // hash -> watch-list ask, the telemetry network bring-up and the link test.
 // Owns the aligned receive buffer and the incoming watch-list buffer. One
 // instance; the free functions below are thin forwarders.
+#define RA_NET_CANCELLED (-10)
+
 class Ranet
 {
 public:
@@ -42,7 +44,8 @@ public:
        Older PC clients report only the total, so info2 is then just
        "76 achievements". */
     int askPc(const char *hash, const char *serial, const char *savepath,
-              char *info, int infosz, char *info2, int info2sz, const RaPatchRequest *patch = NULL);
+              char *info, int infosz, char *info2, int info2sz, const RaPatchRequest *patch = NULL,
+              int (*cancel)(void) = NULL);
     int patchKinds(const char *serial, unsigned int checksum, unsigned int *host, RaPatchKind *out);
 
     /* Brings the menu network up for a telemetry launch. */
@@ -94,8 +97,10 @@ private:
     static int hostIsExplicit();
     void rememberPeer(unsigned int ip);
     /* Waits for a reply, resending the request. Returns the length or -1. */
-    int ask(int sock, struct sockaddr_in *to, const char *req, char *out, int outmax, int attempts = RA_TRY);
-    int askMstack(struct sockaddr_in *to, const char *req, char *out, int asklen, int attempts);
+    int ask(int sock, struct sockaddr_in *to, const char *req, char *out, int outmax,
+             int attempts = RA_TRY, int (*cancel)(void) = NULL);
+    int askMstack(struct sockaddr_in *to, const char *req, char *out, int asklen, int attempts,
+                  int (*cancel)(void) = NULL);
     /* Opens the UDP socket: network up if needed, broadcast allowed,
        non-blocking, bound to the fixed own port. Fills myaddr with
        " <ip> <port>" (empty when the console has no address yet). */
@@ -105,9 +110,11 @@ private:
     static void closePcLink(int sock);
     static void broadcastTarget(struct sockaddr_in *to);
     static int configuredTarget(struct sockaddr_in *to, int port);
-    int caduceusSession(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize);
-    int pcTarget(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize);
-    int raqAsk(int sock, struct sockaddr_in *to, const char *req);
+    int caduceusSession(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize,
+                        int (*cancel)(void) = NULL);
+    int pcTarget(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize,
+                 int (*cancel)(void) = NULL);
+    int raqAsk(int sock, struct sockaddr_in *to, const char *req, int (*cancel)(void) = NULL);
     unsigned int xeraboraHost(int sock, const char *myaddr);
 
     /* Alignment is mandatory: DMA delivery rule 1 in ranet.cpp. */
