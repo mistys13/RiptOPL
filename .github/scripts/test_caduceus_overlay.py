@@ -108,27 +108,45 @@ int main(void) {
   RA_OverlayOnVblank(460);assert(!ra_ovl_running);
  }
  {
-  /* A display the card cannot take (no tracked framebuffer): the unlock falls
-     back to the gold pulse rather than showing nothing. */
+  /* No tracked framebuffer: the unlock falls back to the gold pulse. */
   GSMSourceGSRegs.dispfb1=0;GSMSourceGSRegs.dispfb2=0;GIF_D2_CHCR=0;GIF_STAT=0;
   event->seq=10;event->commit=10;event->kind=RA_EVENT_MAKE_UNLOCK(5);
   assert(pulse_starts==0);
   RA_OverlayOnVblank(500);assert(!ra_ovl_running && pulse_starts==1);
   RA_OverlayOnVblank(501);assert(pulse_starts==1);
-  /* A game showing circuit 2: the pulse would turn its picture off, so no
-     fallback there. */
+
+  /* Circuit 2 is visible, but only circuit 1 has a valid stale framebuffer. */
   GSMSourceGSRegs.pmode=2;
-  event->seq=11;event->commit=11;
-  RA_OverlayOnVblank(502);assert(!ra_ovl_running && pulse_starts==1);
+  GSMSourceGSRegs.dispfb1=(10ull<<9);GSMSourceGSRegs.dispfb2=0;
+  event->seq=11;event->commit=11;GIF_D2_QWC=0;GIF_D2_CHCR=0;
+  RA_OverlayOnVblank(502);
+  assert(!ra_ovl_running && GIF_D2_QWC==0 && GIF_D2_CHCR==0 && pulse_starts==1);
+
+  /* Circuit 1 is visible, but only circuit 2 has a valid stale framebuffer. */
+  GSMSourceGSRegs.pmode=1;
+  GSMSourceGSRegs.dispfb1=0;GSMSourceGSRegs.dispfb2=(10ull<<9);
+  event->seq=12;event->commit=12;GIF_D2_QWC=0;GIF_D2_CHCR=0;
+  RA_OverlayOnVblank(503);
+  assert(!ra_ovl_running && GIF_D2_QWC==0 && GIF_D2_CHCR==0 && pulse_starts==2);
+
+  /* No display circuit is enabled: stale FB values must not be used. */
+  GSMSourceGSRegs.pmode=0;
+  GSMSourceGSRegs.dispfb1=(10ull<<9);GSMSourceGSRegs.dispfb2=(10ull<<9);
+  event->seq=13;event->commit=13;GIF_D2_QWC=0;GIF_D2_CHCR=0;
+  RA_OverlayOnVblank(504);
+  assert(!ra_ovl_running && GIF_D2_QWC==0 && GIF_D2_CHCR==0 && pulse_starts==2);
+
+  /* With both circuits enabled, do not use the pulse that blanks circuit 2. */
   GSMSourceGSRegs.pmode=3;
-  event->seq=12;event->commit=12;
-  RA_OverlayOnVblank(503);assert(!ra_ovl_running && pulse_starts==1);
+  event->seq=14;event->commit=14;
+  RA_OverlayOnVblank(505);
+  assert(!ra_ovl_running && pulse_starts==2);
   GSMSourceGSRegs.pmode=1;
  }
  RA_OverlaySetPacketBuffer(NULL);assert(!draw_card());
  assert(RA_OverlayEventBuffer()==pulse_buffer);
  {unsigned before=pulses;RA_OverlayOnVblank(221);assert(pulses==before+1 && pulse_starts==1);}
- puts("PASS: card bounds, sliced rasterization, GIF state refusal, CT32/CT16 packet lengths, torn events, reset, an untitled (xeRAbora) card, the pulse for an undrawable display (circuit 1 only) and the pulse fallback");
+ puts("PASS: card bounds, sliced rasterization, GIF state refusal, CT32/CT16 packet lengths, torn events, reset, an untitled (xeRAbora) card, enabled-circuit-only DMA and safe pulse fallback");
 }
 """
 fallback_tests=r"""
