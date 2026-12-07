@@ -128,6 +128,9 @@ extern Ranet gRanet;
 /* The free API other translation units call; all forward to gRanet. */
 int raAskPC(const char *hash, const char *serial, const char *savepath,
             char *info, int infosz, char *info2, int info2sz);
+/* Same exchange, but discard and clear the watch list if cancel becomes true before completion. */
+int raAskPCCancellable(const char *hash, const char *serial, const char *savepath,
+                       char *info, int infosz, char *info2, int info2sz, int (*cancel)(void));
 void raLaunchNetworkUp(void);
 int raNetTestLink(char *line1, int sz1, char *line2, int sz2);
 void raNetQuickFirstContact(int on);
