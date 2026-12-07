@@ -218,6 +218,7 @@ static void raHashSetStepLog(void(*f)(const char*)) {(void)f;}
 static void ClearWatchList(void) {watch_count=0;watch_hash[0]='\\0';}
 static int GetWatchCount(void) {return watch_count;}
 static const char *GetWatchHash(void) {return watch_hash;}
+static void raNetForgetPeer(void) {}
 static int sbReadWatchList(const char *p,const char *s) {
     assert(prepared==1 && !strcmp(p,"mc0:/OPL/") && !strcmp(s,"SLUS_201.74"));
     if (cache_result<=0) {ClearWatchList();return cache_result;}
