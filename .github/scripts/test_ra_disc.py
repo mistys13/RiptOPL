@@ -347,7 +347,7 @@ int main(void) {
     assert(launched==3 && gEnablePadEmu==1 && gPadEmuSettings==111 && gPadMacroSettings==222);
 
     /* The normal launch preparation path can explicitly clear a stale watch list. */
-    discCorePrepare(true);assert(watch_count==0 && watch_hash[0]=='\\0');
+    discCorePrepare(true);assert(watch_count==0 && watch_hash[0]=='\0');
     puts("PASS: safe disc serials, RAH1 binding, post-network recheck, unsaved in-memory lists, PADEMU isolation, exact BOOT2 handoff and busy ownership");
 }
 '''
