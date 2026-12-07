@@ -197,6 +197,7 @@ void DiscSupport::checkWorker()
         // A legacy list without RAH1 may still serve ordinary image launches, but it
         // must never authorize a physical-disc launch by serial alone.
         if (GetWatchCount() <= 0 || !discHashEqual(hash, GetWatchHash())) {
+            ClearWatchList();
             raHashStep("8x-disc-watch-hash-missing-or-mismatch");
             host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), _l(_STR_RA_TRY_AGAIN));
             return;
@@ -258,6 +259,7 @@ void discLaunch(int (*progress)(void))
     // not merely a matching filename.
     if (raHashDisc(bootPath, startup, currentHash) < 0 ||
         !discHashEqual(currentHash, gDiscSupport.checkedHash())) {
+        ClearWatchList();
         raHashStep("8x-disc-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
@@ -266,6 +268,7 @@ void discLaunch(int (*progress)(void))
     // in-memory watch list. RA_WL_NOT_SAVED is still a valid current-session list.
     host::launch().discCorePrepare(false);
     if (GetWatchCount() <= 0 || !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+        ClearWatchList();
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
     }
@@ -280,6 +283,7 @@ void discLaunch(int (*progress)(void))
     // zero watch entries and omits the RA telemetry modules. If a list remains,
     // it must still be bound to the exact checked image.
     if (GetWatchCount() > 0 && !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+        ClearWatchList();
         raHashStep("8x-disc-watch-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
