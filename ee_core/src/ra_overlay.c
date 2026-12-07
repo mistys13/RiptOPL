@@ -178,9 +178,9 @@ static int valid_display_fb(u64 fb)
     unsigned int psm = (fb >> 15) & 0x1F;
     return fbw != 0 && (psm == 0 || psm == 1 || psm == 2 || psm == 10);
 }
-/* Select the same display circuit the game enabled. Some titles keep both
-   enabled while switching, so prefer a valid enabled circuit and then a valid
-   alternate circuit. Unsupported framebuffer formats skip the card. */
+/* Only write into a framebuffer attached to an enabled display circuit.
+   A valid but disabled alternate may be stale or a backbuffer: writing it
+   would consume the unlock while leaving the visible game unchanged. */
 static int tracked_display(u64 *fb, u64 *display, u64 *pmode)
 {
     u64 p = GSMSourceGSRegs.pmode;
@@ -192,12 +192,6 @@ static int tracked_display(u64 *fb, u64 *display, u64 *pmode)
         *fb = f1;
         *display = d1;
     } else if ((p & 2) && valid_display_fb(f2)) {
-        *fb = f2;
-        *display = d2;
-    } else if (valid_display_fb(f1)) {
-        *fb = f1;
-        *display = d1;
-    } else if (valid_display_fb(f2)) {
         *fb = f2;
         *display = d2;
     } else {
@@ -416,7 +410,9 @@ void RA_OverlayOnVblank(unsigned int frames)
        circuit 2 keeps its picture and gets no notice. */
     if (!draw_card()) {
         ra_ovl_running = 0;
-        if (!(GSMSourceGSRegs.pmode & 2))
+        /* The pulse forces circuit 1 on and circuit 2 off. Use it only
+           when circuit 1 is already active and circuit 2 is not displayed. */
+        if ((GSMSourceGSRegs.pmode & 1) && !(GSMSourceGSRegs.pmode & 2))
             RA_PulseStart(frames);
     }
 }
