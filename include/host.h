@@ -136,7 +136,9 @@ public:
     virtual bool discPadEmuDefaults(unsigned int &pad, unsigned int &macros) = 0;
     // Before a PADEMU disc goes through the EE core: the IGR USB drivers fetched while mc0: is still the boot card,
     // and no RetroAchievements watch list left from an earlier game (a plain disc launch carries none).
-    virtual void discCorePrepare() = 0;
+    // Prepare the physical-disc core before the MMCE switch. RA disc launches preserve
+    // the freshly checked in-memory watch list; ordinary PADEMU disc launches clear it.
+    virtual void discCorePrepare(bool clearRaWatchList) = 0;
 };
 
 namespace host
