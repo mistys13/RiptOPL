@@ -156,6 +156,7 @@ int DiscSupport::checkSupportDeferred()
 {
     if (checkBusy())
         return 0;
+    invalidateCheck(); // a new attempt supersedes the previous disc identity, even if queuing fails
     busy_ = 1;
     if (ioPutRequest(IO_CUSTOM_SIMPLEACTION, reinterpret_cast<void *>(&discCheckWorker)) != IO_OK) {
         busy_ = 0;
