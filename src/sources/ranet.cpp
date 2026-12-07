@@ -193,6 +193,11 @@ int raNetTestLink(char *line1, int sz1, char *line2, int sz2)
     return gRanet.netTestLink(line1, sz1, line2, sz2);
 }
 
+int raNetTestLinkCancellable(char *line1, int sz1, char *line2, int sz2, int (*cancel)(void))
+{
+    return gRanet.netTestLink(line1, sz1, line2, sz2, cancel);
+}
+
 void raNetQuickFirstContact(int on)
 {
     gRanet.quickFirstContact(on);
@@ -948,7 +953,7 @@ void Ranet::launchNetworkUp()
 /* Link test for the menu: asks for up to three seconds. The reply's source
    address and the version in its text tell what answered; the round trip is
    measured with clock(). */
-int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
+int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2, int (*cancel)(void))
 {
     struct sockaddr_in to;
     char myaddr[32], req[64];
@@ -963,6 +968,8 @@ int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
     unsigned int ms;
 
     forgetPeer();
+    if (cancel != NULL && cancel())
+        return RA_NET_CANCELLED;
     sock = openPcLink(myaddr, sizeof(myaddr), ip);
     if (sock == RA_LINK_BUSY) {
         snprintf(line1, sz1, "%s", _l(_STR_RA_NET_BUSY));
@@ -977,6 +984,10 @@ int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
         return 0;
     }
 
+    if (cancel != NULL && cancel()) {
+        closePcLink(sock);
+        return RA_NET_CANCELLED;
+    }
     if (myaddr[0] == '\0') {
         closePcLink(sock);
         snprintf(line1, sz1, "%s", _l(_STR_RA_NO_IP));
@@ -984,7 +995,11 @@ int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
         return 0;
     }
 
-    int session = pcTarget(sock, &to, RA_PROBE_HASH, rx, sizeof(rx));
+    int session = pcTarget(sock, &to, RA_PROBE_HASH, rx, sizeof(rx), cancel);
+    if (session == RA_NET_CANCELLED) {
+        closePcLink(sock);
+        return RA_NET_CANCELLED;
+    }
     if (session != 0) {
         closePcLink(sock);
         snprintf(line1, sz1, "%s", _l(session == -9 ? _STR_RA_CADUCEUS_OFFLINE : _STR_RA_TEST_NO_ANSWER));
@@ -1004,7 +1019,15 @@ int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
        deadline. 193: ask() reads at most 192 bytes, a multiple of 64
        (rule 3). */
     while (!found && clock() < deadline) {
-        got = ask(sock, &to, req, rx, 193);
+        if (cancel != NULL && cancel()) {
+            closePcLink(sock);
+            return RA_NET_CANCELLED;
+        }
+        got = ask(sock, &to, req, rx, 193, RA_TRY, cancel);
+        if (got == RA_NET_CANCELLED) {
+            closePcLink(sock);
+            return RA_NET_CANCELLED;
+        }
         if (got <= 0)
             break;
         if (got >= 8 && strncmp(rx, "RAO1 OK ", 8) == 0)
@@ -1015,11 +1038,15 @@ int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
     closePcLink(sock);
 
     if (!found) {
+        if (cancel != NULL && cancel())
+            return RA_NET_CANCELLED;
         snprintf(line1, sz1, "%s", _l(_STR_RA_TEST_NO_ANSWER));
         snprintf(line2, sz2, _l(_STR_RA_TEST_NO_ANSWER2), myaddr);
         return 0;
     }
 
+    if (cancel != NULL && cancel())
+        return RA_NET_CANCELLED;
     rememberPeer(replyIP_);
     {
         unsigned int a = ntohl(replyIP_);
