@@ -850,8 +850,9 @@ static unsigned int sendIrxKernelRAM(const char *startup, const char *mode_str, 
       game. Gated on the watch list, a RA build launching an untracked game
       reserves and loads exactly what the default build does.
 
-      GetWatchCount() is authoritative here because the launch legs have already
-      run sbLoadWatchList() by this point; no list means nothing to send.
+      GetWatchCount() is authoritative here: saved-list launches load it through
+      sbLoadWatchList(), while physical-disc RA launches carry the just-checked
+      current-session list in memory. No list means nothing to send.
     */
     if (!sysModeHasNoRATelemetry(mode_str) && gRATelemetry && host::launch().raWatchCount() > 0)
         modules |= CORE_IRX_ETH;
