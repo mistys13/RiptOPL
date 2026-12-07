@@ -196,6 +196,7 @@ static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO
 static int launched, torn_down, queue_count, prepared, prepare_calls;
 static int network_drop, network_hash_mode, network_calls, ask_result, hash_mismatch_on_check, launch_hash_mismatch;
 static int cancel_on_hash, cancel_on_ask, legacy_on_check;
+static int cache_result=-1, cache_hash_mode, cache_link_result, cache_link_calls, ask_calls;
 int discCheckCancel(void);
 static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
 static const char *disc_hash="0123456789abcdef0123456789abcdef";
@@ -217,6 +218,22 @@ static void raHashSetStepLog(void(*f)(const char*)) {(void)f;}
 static void ClearWatchList(void) {watch_count=0;watch_hash[0]='\\0';}
 static int GetWatchCount(void) {return watch_count;}
 static const char *GetWatchHash(void) {return watch_hash;}
+static int sbReadWatchList(const char *p,const char *s) {
+    assert(prepared==1 && !strcmp(p,"mc0:/OPL/") && !strcmp(s,"SLUS_201.74"));
+    if (cache_result<=0) {ClearWatchList();return cache_result;}
+    watch_count=cache_result;
+    if (cache_hash_mode==1) watch_hash[0]='\\0';
+    else if (cache_hash_mode==2) strcpy(watch_hash,other_hash);
+    else strcpy(watch_hash,disc_hash);
+    return cache_result;
+}
+static int raNetTestLinkCancellable(char *a,int na,char *b,int nb,int(*cancel)(void)) {
+    (void)a;(void)na;(void)b;(void)nb;
+    assert(prepared==1);
+    cache_link_calls++;
+    if (cancel!=NULL && cancel()) return RA_NET_CANCELLED;
+    return cache_link_result;
+}
 static int raHashDisc(const char *p,const char *s,char *h,int(*cancel)(void)) {
     assert(p!=NULL && !strcmp(s,"SLUS_201.74"));
     if (cancel != NULL) assert(prepared==1); /* worker preparation precedes hashing */
@@ -234,6 +251,7 @@ static int raHashDisc(const char *p,const char *s,char *h,int(*cancel)(void)) {
 static void raHashLogAdd(const char *p,const char *s,const char *h) {(void)p;(void)s;(void)h;}
 static int raAskPCCancellable(const char*h,const char*s,const char*p,char*i,int n,char*j,int m,int(*cancel)(void)) {
     (void)s;(void)p;(void)i;(void)n;(void)j;(void)m;
+    ask_calls++;
     assert(prepared==1); /* discCorePrepare(true) must precede RAQ1 */
     if (cancel != NULL && cancel()) return RA_NET_CANCELLED;
     if (ask_result==0) {
@@ -287,6 +305,7 @@ test=r'''
 static void reset_launch(void) {
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;launch_hash_mismatch=0;
     cancel_on_hash=cancel_on_ask=legacy_on_check=0;
+    cache_result=-1;cache_hash_mode=0;cache_link_result=0;
     expected_watch_count=1;watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
@@ -393,6 +412,26 @@ int main(void) {
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;expected_watch_count=1;
     discLaunch(NULL);
     assert(launched==5 && torn_down==1 && watch_count==1 && watch_hash[0]=='\0');
+
+    /* Missing/corrupt RAH1 cache must fall through to a fresh RAQ1 request. */
+    int asksBefore=ask_calls, linksBefore=cache_link_calls;
+    assert(discCheckSupportDeferred());cache_result=1;cache_hash_mode=1;queued_worker();
+    assert(!discCheckBusy() && ask_calls==asksBefore+1 && cache_link_calls==linksBefore &&
+           watch_count==1 && !strcmp(watch_hash,disc_hash));
+    /* A mismatched cached RAH1 is rejected in the same way. */
+    asksBefore=ask_calls;
+    assert(discCheckSupportDeferred());cache_result=1;cache_hash_mode=2;queued_worker();
+    assert(!discCheckBusy() && ask_calls==asksBefore+1 && cache_link_calls==linksBefore &&
+           watch_count==1 && !strcmp(watch_hash,disc_hash));
+
+    /* A matching cached RAH1 plus a verified companion skips the RAQ1 download. */
+    asksBefore=ask_calls;linksBefore=cache_link_calls;
+    assert(discCheckSupportDeferred());cache_result=1;cache_hash_mode=0;cache_link_result=1;queued_worker();
+    assert(!discCheckBusy() && ask_calls==asksBefore && cache_link_calls==linksBefore+1 &&
+           watch_count==1 && !strcmp(watch_hash,disc_hash));
+    prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;expected_watch_count=1;
+    discLaunch(NULL);
+    assert(launched==6 && torn_down==1 && watch_count==1 && !strcmp(watch_hash,disc_hash));
 
     /* The normal launch preparation path can explicitly clear a stale watch list. */
     discCorePrepare(true);assert(watch_count==0 && watch_hash[0]=='\0');
