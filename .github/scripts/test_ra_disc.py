@@ -97,11 +97,13 @@ prefix=r'''
 static int hddReadSectors(unsigned int lba,unsigned int count,void *buffer)
     {(void)lba;(void)count;(void)buffer;return -1;}
 typedef void (*ra_step_fn)(const char *);
+#define RA_HASH_CANCELLED (-10)
 typedef struct { unsigned char trycount,spindlctrl,datapattern,pad; } sceCdRMode;
 enum { SCECdErNO=0,SCECdSecS2048=0,SCECdSpinNom=1,SCECdSpinStm=2 };
 #define LOG(...) ((void)0)
 static unsigned char iso[96*2048], payload[65536+17];
-static int pos, file_mode, raw_fail, raw_calls, raw_refuse, short_reads, mock_open_errno;
+static int pos, file_mode, raw_fail, raw_calls, raw_refuse, short_reads, mock_open_errno, cancel_calls;
+static int cancelAfterFirstChunk(void) {return ++cancel_calls >= 2;}
 static int mock_open(const char *p,int flags) { (void)p;(void)flags;pos=0;if(file_mode)return 7;errno=mock_open_errno;return -1; }
 static int mock_close(int fd) {(void)fd;return 0;}
 static int mock_lseek(int fd,int off,int whence) {(void)fd;if(whence==SEEK_END)return sizeof(payload);pos=off;return off;}
@@ -142,23 +144,26 @@ int main(void) {
     put32(r+2,24);put32(r+10,sizeof(payload));
     memcpy(iso+24*2048,payload,sizeof(payload));
     file_mode=1;raw_calls=0;
-    assert(raHashDisc("cdrom0:\\SLUS_201.74;1","SLUS_201.74",hash)==0);
+    assert(raHashDisc("cdrom0:\\SLUS_201.74;1","SLUS_201.74",hash,NULL)==0);
     assert(!strcmp(hash,"EXPECTED") && raw_calls==0);
+    cancel_calls=0;strcpy(hash,"stale");
+    assert(raHashDisc("cdrom0:\\SLUS_201.74;1","SLUS_201.74",hash,&cancelAfterFirstChunk)==RA_HASH_CANCELLED);
+    assert(hash[0]==0 && cancel_calls==2);
     short_reads=1;
-    assert(raHashDisc("disc","SLUS_201.74",hash)==0 && !strcmp(hash,"EXPECTED"));
+    assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     short_reads=0;file_mode=0;raw_calls=0;
-    assert(raHashDisc("disc","SLUS_201.74",hash)==0 && !strcmp(hash,"EXPECTED"));
+    assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     assert(raw_calls==4); /* PVD, root, 64K executable, rounded sector tail */
     raw_refuse=9;
-    assert(raHashDisc("disc","SLUS_201.74",hash)==0 && !strcmp(hash,"EXPECTED"));
+    assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     file_mode=2; /* partial filesystem read must recover using the full raw extent */
-    assert(raHashDisc("disc","SLUS_201.74",hash)==0 && !strcmp(hash,"EXPECTED"));
+    assert(raHashDisc("disc","SLUS_201.74",hash,NULL)==0 && !strcmp(hash,"EXPECTED"));
     raw_fail=1;raw_calls=0;strcpy(hash,"stale");
-    assert(raHashDisc("disc","SLUS_201.74",hash)<0 && hash[0]==0);
+    assert(raHashDisc("disc","SLUS_201.74",hash,NULL)<0 && hash[0]==0);
     assert(raw_calls==16);
     assert(disc_read_at(1,g_chunk,2048)<0);
     raw_fail=0;file_mode=0;put32(r+10,0);
-    assert(raHashDisc("disc","SLUS_201.74",hash)<0 && hash[0]==0);
+    assert(raHashDisc("disc","SLUS_201.74",hash,NULL)<0 && hash[0]==0);
     /* An image an earlier run left open on a share: smbman answers EBUSY, and that has to reach
        the caller as its own code (-6) rather than the generic -1, or the menu cannot tell the
        user the one thing they can act on. Any other errno stays -1. */
