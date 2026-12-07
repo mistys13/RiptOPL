@@ -215,7 +215,7 @@ static void guiShowRANotice(const char *a,const char *b) {(void)a;(void)b;}
 static void raHashLogOpen(const char *p) {(void)p;}
 static void raHashStep(const char *s) {(void)s;}
 static void raHashSetStepLog(void(*f)(const char*)) {(void)f;}
-static void ClearWatchList(void) {watch_count=0;watch_hash[0]='\\0';}
+static void ClearWatchList(void) {watch_count=0;watch_hash[0]='\0';}
 static int GetWatchCount(void) {return watch_count;}
 static const char *GetWatchHash(void) {return watch_hash;}
 static void raNetForgetPeer(void) {}
@@ -223,7 +223,7 @@ static int sbReadWatchList(const char *p,const char *s) {
     assert(prepared==1 && !strcmp(p,"mc0:/OPL/") && !strcmp(s,"SLUS_201.74"));
     if (cache_result<=0) {ClearWatchList();return cache_result;}
     watch_count=cache_result;
-    if (cache_hash_mode==1) watch_hash[0]='\\0';
+    if (cache_hash_mode==1) watch_hash[0]='\0';
     else if (cache_hash_mode==2) strcpy(watch_hash,other_hash);
     else strcpy(watch_hash,disc_hash);
     return cache_result;
@@ -257,7 +257,7 @@ static int raAskPCCancellable(const char*h,const char*s,const char*p,char*i,int 
     if (cancel != NULL && cancel()) return RA_NET_CANCELLED;
     if (ask_result==0) {
         watch_count=1;
-        if (legacy_on_check) {watch_hash[0]='\\0';legacy_on_check=0;}
+        if (legacy_on_check) {watch_hash[0]='\0';legacy_on_check=0;}
         else strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
         /* The in-memory list remains valid even when RA_WL_NOT_SAVED is reported. */
     }
@@ -274,8 +274,8 @@ static int ioPutRequest(int mode,void *fn) {(void)mode;queue_count++;queued_work
 static void raLaunchNetworkUp(void) {
     assert(prepared==1);
     network_calls++;
-    if (network_drop) {watch_count=0;watch_hash[0]='\\0';}
-    else if (network_hash_mode==1) watch_hash[0]='\\0';
+    if (network_drop) {watch_count=0;watch_hash[0]='\0';}
+    else if (network_hash_mode==1) watch_hash[0]='\0';
     else if (network_hash_mode==2) strcpy(watch_hash,other_hash);
 }
 static void discCorePrepare(bool clearRaWatchList) {
@@ -288,7 +288,7 @@ static bool discPadEmuDefaults(unsigned int &pad,unsigned int &macros) {
 }
 static void mmceSendGameID(const char *s,const char *p,int mode) {
     assert(prepared==1);
-    if (watch_count>0 && watch_hash[0]!='\\0') assert(!strcmp(watch_hash,disc_hash));
+    if (watch_count>0 && watch_hash[0]!='\0') assert(!strcmp(watch_hash,disc_hash));
     assert(!strcmp(s,"SLUS_201.74") && p==NULL && mode==0);
 }
 static void deinit(int a,int b) {assert(a==NO_EXCEPTION && b==IO_MODE_SELECTED_ALL);torn_down++;}
@@ -341,10 +341,10 @@ int main(void) {
 
     /* Cancel during physical-disc hashing: stop the chunk reader and discard the generation. */
     assert(discCheckSupportDeferred());cancel_on_hash=1;queued_worker();
-    assert(!discCheckBusy() && watch_count==0 && watch_hash[0]=='\\0');
+    assert(!discCheckBusy() && watch_count==0 && watch_hash[0]=='\0');
     /* Cancel after RAQ1 has populated memory: the late result must be cleared before busy releases. */
     assert(discCheckSupportDeferred());cancel_on_ask=1;queued_worker();
-    assert(!discCheckBusy() && watch_count==0 && watch_hash[0]=='\\0');
+    assert(!discCheckBusy() && watch_count==0 && watch_hash[0]=='\0');
     /* A fresh generation after cancellation can still complete normally. */
     assert(discCheckSupportDeferred());queued_worker();
     assert(!discCheckBusy() && watch_count==1 && !strcmp(watch_hash,disc_hash));
