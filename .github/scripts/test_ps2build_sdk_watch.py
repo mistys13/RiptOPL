@@ -397,17 +397,28 @@ class WorkflowTests(unittest.TestCase):
             compiler = "${{ matrix.target.toolchain }}" if name == "rolling-release.yml" else "gcc" if name == "flavours.yml" else "${{ matrix.toolchain }}"
             expected = key.replace("${{ matrix.toolchain }}", compiler)
             self.assertGreaterEqual(text.count("key: " + expected), 2, name)
-            self.assertIn("restore-keys: " + expected.removesuffix("${{ steps.sdk.outputs.key }}"), text, name)
+            prefix = expected.removesuffix("${{ steps.sdk.outputs.key }}")
+            restore_start = text.index("restore-keys:")
+            restore = text[restore_start:].split("\n      - ", 1)[0]
+            self.assertIn(prefix, restore, name)
+            if name == "ps2build.yml":
+                # GCC may reuse the verified superset LLVM SDK when its own cache is cold.
+                self.assertIn("ps2build-sdk-${{ runner.os }}-llvm-", restore, name)
 
-    def test_build_workflows_save_the_sdk_cache_only_from_rebuild_main(self):
-        # A pull request job that misses the cache installs the SDK again, maybe from another source; saved under
-        # the same key, that second copy would be what the pull request's later jobs restore.
+    def test_build_workflows_save_only_verified_sdk_cache_entries(self):
+        # Most workflows populate the shared cache only from rebuild/main. The general ps2build workflow may also
+        # populate it from a feature branch, but only after exact-pin verification and never during a mirror drill.
         for name in ("ps2build.yml", "configurations.yml", "flavours.yml", "rolling-release.yml"):
             steps = (WORKFLOWS / name).read_text().split("\n      - ")
             saves = [step for step in steps if "uses: actions/cache/save@" in step]
             self.assertEqual(len(saves), 1, name)
             condition = next(line for line in saves[0].splitlines() if line.strip().startswith("if:"))
-            self.assertIn("${{ github.ref == 'refs/heads/rebuild/main' && ", condition, name)
+            if name == "ps2build.yml":
+                self.assertIn("!inputs.mirror-drill", condition, name)
+                self.assertIn("steps.sdk-cache.outputs.cache-hit != 'true'", condition, name)
+                self.assertIn("env.PS2BUILD_SDK_STALE != 'true'", condition, name)
+            else:
+                self.assertIn("${{ github.ref == 'refs/heads/rebuild/main' && ", condition, name)
 
     def test_the_watch_never_publishes_and_pushes_only_its_own_branch(self):
         text = (WORKFLOWS / "ps2build-sdk-watch.yml").read_text()
