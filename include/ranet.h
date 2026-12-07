@@ -142,7 +142,6 @@ int raAskPCCancellable(const char *hash, const char *serial, const char *savepat
 void raLaunchNetworkUp(void);
 int raNetTestLink(char *line1, int sz1, char *line2, int sz2);
 int raNetTestLinkCancellable(char *line1, int sz1, char *line2, int sz2, int (*cancel)(void));
-void raNetForgetPeer(void);
 void raNetQuickFirstContact(int on);
 int raNetNicBusy(void);
 int raNetNicReserved(void);
