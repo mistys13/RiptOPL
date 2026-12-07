@@ -47,20 +47,23 @@ public:
     void invalidateCheck()
     {
         checked_ = 0;
+        checkedGeneration_ = 0;
         checkedBootPath_[0] = checkedStartup_[0] = checkedHash_[0] = '\0';
     }
 
-    void rememberCheck(const char *bootPath, const char *startup, const char *hash)
+    void rememberCheck(const char *bootPath, const char *startup, const char *hash, unsigned int generation)
     {
         snprintf(checkedBootPath_, sizeof(checkedBootPath_), "%s", bootPath);
         snprintf(checkedStartup_, sizeof(checkedStartup_), "%s", startup);
         snprintf(checkedHash_, sizeof(checkedHash_), "%s", hash);
-        checked_ = 1; // publish only after all identity fields are complete
+        checkedGeneration_ = generation;
+        checked_ = 1; // publish only after all identity fields and generation are complete
     }
 
     int matchesCheck(const char *bootPath, const char *startup) const
     {
-        return checked_ && strcmp(checkedBootPath_, bootPath) == 0 &&
+        return checked_ && checkedGeneration_ == generation_ &&
+               strcmp(checkedBootPath_, bootPath) == 0 &&
                strcmp(checkedStartup_, startup) == 0 && checkedHash_[0] != '\0';
     }
 
@@ -71,6 +74,7 @@ private:
     volatile int checked_ = 0;
     volatile unsigned int generation_ = 0;
     volatile unsigned int queuedGeneration_ = 0;
+    volatile unsigned int checkedGeneration_ = 0;
     char checkedBootPath_[64] = {};
     char checkedStartup_[16] = {};
     char checkedHash_[33] = {};
@@ -214,7 +218,12 @@ void DiscSupport::checkWorker()
         raHashSetStepLog(NULL);
         raHashLogClose();
     });
-    if (discIdentity(bootPath, startup, NULL) < 0) {
+    int identity = discIdentity(bootPath, startup, NULL);
+    if (!checkCurrent(generation)) {
+        ClearWatchList();
+        return;
+    }
+    if (identity < 0) {
         host::ui().raNotice(_l(_STR_DISC_LAUNCH_ERR), NULL);
         return;
     }
@@ -245,7 +254,11 @@ void DiscSupport::checkWorker()
             host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), _l(_STR_RA_TRY_AGAIN));
             return;
         }
-        rememberCheck(bootPath, startup, hash);
+        if (!checkCurrent(generation)) {
+            ClearWatchList();
+            return;
+        }
+        rememberCheck(bootPath, startup, hash, generation);
         host::ui().raNotice(info[0] ? info : _l(_STR_RA_SUPPORTED),
                         info2[0] ? info2 : _l(_STR_RA_START_TO_TRACK));
     }
