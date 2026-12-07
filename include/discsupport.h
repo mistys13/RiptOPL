@@ -3,6 +3,8 @@
 
 int discCheckBusy(void);
 int discCheckSupportDeferred(void);
+/* Cancel the active physical-disc support check; the worker discards its generation. */
+int discCheckCancel(void);
 void discLaunch(int (*progress)(void));
 
 #endif
