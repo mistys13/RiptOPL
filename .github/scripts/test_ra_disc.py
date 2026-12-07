@@ -180,7 +180,7 @@ enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
 static int launched, torn_down, queue_count, prepared, prepare_calls;
 static int network_drop, load_result=1, ask_result, hash_mismatch_on_check;
-static int load_hash_mode, file_saved;
+static int load_hash_mode;
 static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
 static const char *disc_hash="0123456789abcdef0123456789abcdef";
 static const char *other_hash="ffffffffffffffffffffffffffffffff";
@@ -188,7 +188,7 @@ static char watch_hash[33];
 static int gEnablePadEmu, gPadEmuSettings, gPadMacroSettings;
 static int saved_pad_enable, saved_pad_settings, saved_pad_macros;
 static int expected_pad_enable, expected_pad_settings, expected_pad_macros;
-static int launch_path_ok, core_calls;
+static int launch_path_ok;
 static int sbHashGameBusy(void) {return image_busy;}
 static int browser_busy;
 static int achievementsBusy(void) {return browser_busy;}
@@ -212,7 +212,7 @@ static int raAskPC(const char*h,const char*s,const char*p,char*i,int n,char*j,in
     if (ask_result==0) {
         watch_count=1;
         strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
-        file_saved=0; /* RAH1 remains valid in memory even when RA_WL_NOT_SAVED is reported. */
+        /* The in-memory RAH1 remains valid even when RA_WL_NOT_SAVED is reported. */
     }
     return ask_result;
 }
@@ -247,7 +247,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
     assert(torn_down==1);
     assert(gEnablePadEmu==expected_pad_enable && gPadEmuSettings==expected_pad_settings &&
            gPadMacroSettings==expected_pad_macros);
-    launched++;core_calls++;
+    launched++;
 }
 '''
 test=r'''
@@ -317,7 +317,7 @@ int main(void) {
     reset_launch();load_result=0;discLaunch(NULL);assert(!launched && !torn_down);
 
     /* A valid in-memory RAH1 list remains launchable even when its file was not saved. */
-    reset_launch();file_saved=0;
+    reset_launch(); /* the test list is memory-only, as with RA_WL_NOT_SAVED */
     saved_pad_enable=1;saved_pad_settings=65792;saved_pad_macros=7;
     gEnablePadEmu=0;gPadEmuSettings=123;gPadMacroSettings=456;
     expected_pad_enable=1;expected_pad_settings=65792;expected_pad_macros=7;
