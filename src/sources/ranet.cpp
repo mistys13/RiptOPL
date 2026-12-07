@@ -207,11 +207,6 @@ int raNetTestLinkCancellable(char *line1, int sz1, char *line2, int sz2, int (*c
     return result;
 }
 
-void raNetForgetPeer(void)
-{
-    gRanet.forgetPeer();
-}
-
 void raNetQuickFirstContact(int on)
 {
     gRanet.quickFirstContact(on);
