@@ -48,7 +48,9 @@ jobs:
         with:
           path: ${{ github.workspace }}/.ps2dev
           key: ps2build-sdk-${{ runner.os }}-${{ matrix.toolchain }}-${{ steps.sdk.outputs.key }}
-          restore-keys: ps2build-sdk-${{ runner.os }}-${{ matrix.toolchain }}-
+          restore-keys: |
+           ps2build-sdk-${{ runner.os }}-${{ matrix.toolchain }}-
+           ps2build-sdk-${{ runner.os }}-llvm-
       - name: Install the ps2build SDK
         env:
           PS2BUILD_SDK_MIRROR_TOKEN: ${{ secrets.PS2BUILD_MIRROR_TOKEN }}
