@@ -82,7 +82,7 @@ public:
 
     /* The same boot executable through the ROM filesystem first; direct
        sector reads are the fallback. */
-    int hashDisc(const char *bootPath, const char *startup, char *out33);
+    int hashDisc(const char *bootPath, const char *startup, char *out33, int (*cancel)(void));
 
     int hashHdl(unsigned int start_sector, const char *startup, char *out33, unsigned int *checksum = NULL);
     int hashVcd(const char *vcdpath, char *boot, int boot_max, char *out33);
@@ -99,13 +99,15 @@ private:
     int readAt(const RaSrc &src, long long off, void *buf, int len);
     /* Finds a directory entry. Returns 0 and fills lba/size. */
     int findEntry(const RaSrc &src, unsigned int dir_lba, unsigned int dir_size,
-                  const char *want, unsigned int *out_lba, unsigned int *out_size);
+                  const char *want, unsigned int *out_lba, unsigned int *out_size,
+                  int (*cancel)(void) = NULL);
     /* A path under the root, parts split by '\', e.g. "DATA\MAIN.EXE". */
     int findPath(const RaSrc &src, const char *path, unsigned int *out_lba, unsigned int *out_size);
     /* Root directory of the volume. */
     int readRoot(const RaSrc &src, unsigned int *root_lba, unsigned int *root_size);
     /* MD5( name || contents of that file ), the way RetroAchievements does it. */
-    int hashBootExec(const RaSrc &src, const char *startup, char *out33, unsigned int *checksum = NULL);
+    int hashBootExec(const RaSrc &src, const char *startup, char *out33, unsigned int *checksum = NULL,
+                      int (*cancel)(void) = NULL);
     int psxBootName(const RaSrc &src, char *boot, int boot_max);
     int hashPsx(const RaSrc &src, char *boot, int boot_max, char *out33);
 
@@ -129,9 +131,9 @@ int raHashPatchImage(const char *isopath, const char *startup, char *out33, unsi
     return gRaHash.hashIsoDirect(isopath, startup, out33, checksum);
 }
 
-int raHashDisc(const char *bootPath, const char *startup, char *out33)
+int raHashDisc(const char *bootPath, const char *startup, char *out33, int (*cancel)(void))
 {
-    return gRaHash.hashDisc(bootPath, startup, out33);
+    return gRaHash.hashDisc(bootPath, startup, out33, cancel);
 }
 
 int raHashHdl(unsigned int start_sector, const char *startup, char *out33)
@@ -412,11 +414,14 @@ int RaHash::readAt(const RaSrc &src, long long off, void *buf, int len)
 
 /* Finds a directory entry. Returns 0 and fills lba/size. */
 int RaHash::findEntry(const RaSrc &src, unsigned int dir_lba, unsigned int dir_size,
-                      const char *want, unsigned int *out_lba, unsigned int *out_size)
+                      const char *want, unsigned int *out_lba, unsigned int *out_size,
+                      int (*cancel)(void))
 {
     unsigned int done = 0;
 
     while (done < dir_size) {
+        if (cancel != NULL && cancel())
+            return RA_HASH_CANCELLED;
         int got = readAt(src, (long long)(dir_lba)*ISO_SECTOR + done, g_chunk, ISO_SECTOR);
         int p = 0;
         /* Parse only as far as the DIRECTORY runs, which is not always as far as the sector we
@@ -511,17 +516,25 @@ int RaHash::readRoot(const RaSrc &src, unsigned int *root_lba, unsigned int *roo
 }
 
 /* MD5( name || contents of that file ), the way RetroAchievements does it. */
-int RaHash::hashBootExec(const RaSrc &src, const char *startup, char *out33, unsigned int *checksum)
+int RaHash::hashBootExec(const RaSrc &src, const char *startup, char *out33, unsigned int *checksum,
+                           int (*cancel)(void))
 {
     md5_state_t md5;
     md5_byte_t digest[16];
     unsigned int root_lba, root_size, elf_lba, elf_size, left;
     long long off;
 
+    if (cancel != NULL && cancel())
+        return RA_HASH_CANCELLED;
     if (readRoot(src, &root_lba, &root_size) != 0)
         return -2;
+    if (cancel != NULL && cancel())
+        return RA_HASH_CANCELLED;
 
-    if (findEntry(src, root_lba, root_size, startup, &elf_lba, &elf_size) != 0) {
+    int findResult = findEntry(src, root_lba, root_size, startup, &elf_lba, &elf_size, cancel);
+    if (findResult != 0) {
+        if (findResult == RA_HASH_CANCELLED)
+            return RA_HASH_CANCELLED;
         step("3-elf-not-in-directory");
         return -3;
     }
@@ -541,6 +554,8 @@ int RaHash::hashBootExec(const RaSrc &src, const char *startup, char *out33, uns
     step("4-reading-elf-directly");
 
     while (left > 0) {
+        if (cancel != NULL && cancel())
+            return RA_HASH_CANCELLED;
         int want = left > RA_HASH_CHUNK ? RA_HASH_CHUNK : (int)left;
         int got = readAt(src, off, g_chunk, want);
 
@@ -641,7 +656,7 @@ int RaHash::hashHdl(unsigned int start_sector, const char *startup, char *out33,
 
 // Hash the same boot executable through the ROM filesystem first. Exact length
 // checks reject a truncated read instead of identifying a partial executable.
-int RaHash::hashDisc(const char *bootPath, const char *startup, char *out33)
+int RaHash::hashDisc(const char *bootPath, const char *startup, char *out33, int (*cancel)(void))
 {
     static const RaSrc disc = {-1, RA_SRC_DISC, NULL};
     md5_state_t md5;
@@ -659,6 +674,11 @@ int RaHash::hashDisc(const char *bootPath, const char *startup, char *out33)
             md5_append(&md5, (const md5_byte_t *)startup, strlen(startup));
             left = size;
             while (left > 0) {
+                if (cancel != NULL && cancel()) {
+                    close(fd);
+                    out33[0] = '\0';
+                    return RA_HASH_CANCELLED;
+                }
                 int want = left > RA_HASH_CHUNK ? RA_HASH_CHUNK : left;
                 int got = read(fd, g_chunk, want);
                 if (got <= 0 || got > want)
@@ -678,7 +698,9 @@ int RaHash::hashDisc(const char *bootPath, const char *startup, char *out33)
         return 0;
 
     // Some ROM file drivers cannot read an extent that direct sector reads can.
-    return hashBootExec(disc, startup, out33);
+    if (cancel != NULL && cancel())
+        return RA_HASH_CANCELLED;
+    return hashBootExec(disc, startup, out33, NULL, cancel);
 }
 
 /* ------------------------------------------------------------------ */
