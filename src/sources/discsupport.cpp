@@ -234,7 +234,7 @@ int discCheckSupportDeferred(void)
 
 void discLaunch(int (*progress)(void))
 {
-    char bootPath[64], startup[16], prefix[120];
+    char bootPath[64], startup[16];
     if (gDiscSupport.checkBusy()) {
         host::ui().raNotice(_l(_STR_RA_CHECK_RUNNING), NULL);
         return;
@@ -253,23 +253,22 @@ void discLaunch(int (*progress)(void))
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
     }
-    if (discSupportPrefix(prefix, sizeof(prefix)) < 0) {
-        host::ui().raNotice(_l(_STR_RA_DISC_HOME_ERROR), NULL);
-        return;
-    }
-
-    // Prepare the physical-disc core BEFORE loading the RA list. Unlike the
-    // ordinary PADEMU disc path, preserve the current-session list: xeRAbora
-    // may have returned a valid RAH1 list that could not be persisted (RA_WL_NOT_SAVED).
+    // Prepare the physical-disc core without clearing the just-authenticated
+    // in-memory watch list. RA_WL_NOT_SAVED is still a valid current-session list.
     host::launch().discCorePrepare(false);
-    if (sbLoadWatchList(prefix, startup) <= 0 || GetWatchCount() <= 0) {
+    if (GetWatchCount() <= 0 || !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
     }
-    // sbLoadWatchList() brings up the in-game network and may clear the list
-    // when the link/NIC/Caduceus session is no longer usable. Recheck both the
-    // list and its RAH1 identity AFTER that operation, not before it.
-    if (!discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+
+    // sbLoadWatchList() is intentionally NOT used here: it rereads the .wl file
+    // and would discard a valid in-memory RAH1 list when xeRAbora reports
+    // RA_WL_NOT_SAVED. Bring up only the network; this preserves the authenticated
+    // list on success and the network layer clears it when tracking is unsafe.
+    raLaunchNetworkUp();
+    // Network bring-up can clear or invalidate the list (no link, busy NIC, or
+    // offline Caduceus). Recheck both count and exact image identity afterwards.
+    if (GetWatchCount() <= 0 || !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
         raHashStep("8x-disc-watch-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
