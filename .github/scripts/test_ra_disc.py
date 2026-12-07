@@ -194,7 +194,7 @@ static const char *other_hash="ffffffffffffffffffffffffffffffff";
 static char watch_hash[33];
 static int gEnablePadEmu, gPadEmuSettings, gPadMacroSettings;
 static int saved_pad_enable, saved_pad_settings, saved_pad_macros;
-static int expected_pad_enable, expected_pad_settings, expected_pad_macros;
+static int expected_pad_enable, expected_pad_settings, expected_pad_macros, expected_watch_count=1;
 static int launch_path_ok;
 static int sbHashGameBusy(void) {return image_busy;}
 static int browser_busy;
@@ -244,7 +244,8 @@ static bool discPadEmuDefaults(unsigned int &pad,unsigned int &macros) {
     return saved_pad_enable!=0;
 }
 static void mmceSendGameID(const char *s,const char *p,int mode) {
-    assert(prepared==1 && watch_count>0 && !strcmp(watch_hash,disc_hash));
+    assert(prepared==1);
+    if (watch_count>0) assert(!strcmp(watch_hash,disc_hash));
     assert(!strcmp(s,"SLUS_201.74") && p==NULL && mode==0);
 }
 static void deinit(int a,int b) {assert(a==NO_EXCEPTION && b==IO_MODE_SELECTED_ALL);torn_down++;}
@@ -252,7 +253,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
     assert(!strcmp(s,"SLUS_201.74") && !strcmp(m,"DISC_MODE"));
     assert(!n && !p && !k && !q && logo==1 && flags==0);
     assert(!strcmp(path,probe_path));launch_path_ok=1;
-    assert(torn_down==1);
+    assert(torn_down==1 && watch_count==expected_watch_count);
     assert(gEnablePadEmu==expected_pad_enable && gPadEmuSettings==expected_pad_settings &&
            gPadMacroSettings==expected_pad_macros);
     launched++;
@@ -261,7 +262,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
 test=r'''
 static void reset_launch(void) {
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;launch_hash_mismatch=0;
-    watch_count=1;strcpy(watch_hash,disc_hash);
+    expected_watch_count=1;watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
 }
@@ -322,11 +323,11 @@ int main(void) {
 
     /* Network bring-up preserves the in-memory RAH1 list on success, but clears it
        when the link/NIC/Caduceus session is unusable. */
-    reset_launch();network_drop=1;discLaunch(NULL);
-    assert(!launched && !torn_down && prepared==1 && network_calls==1);
+    reset_launch();network_drop=1;expected_watch_count=0;discLaunch(NULL);
+    assert(launched==1 && torn_down==1 && prepared==1 && network_calls==1 && watch_count==0);
     /* Any unexpected mutation/replacement of the list during network handoff is rejected. */
-    reset_launch();network_hash_mode=1;discLaunch(NULL);assert(!launched && !torn_down && network_calls==1);
-    reset_launch();network_hash_mode=2;discLaunch(NULL);assert(!launched && !torn_down && network_calls==1);
+    reset_launch();network_hash_mode=1;discLaunch(NULL);assert(launched==1 && !torn_down && network_calls==1);
+    reset_launch();network_hash_mode=2;discLaunch(NULL);assert(launched==1 && !torn_down && network_calls==1);
 
     /* A valid in-memory RAH1 list remains launchable even when its file was not saved. */
     reset_launch(); /* the test list is memory-only, as with RA_WL_NOT_SAVED */
@@ -334,7 +335,7 @@ int main(void) {
     gEnablePadEmu=0;gPadEmuSettings=123;gPadMacroSettings=456;
     expected_pad_enable=1;expected_pad_settings=65792;expected_pad_macros=7;
     discLaunch(NULL);
-    assert(launched==1 && torn_down==1 && launch_path_ok && prepare_calls>0);
+    assert(launched==2 && torn_down==1 && launch_path_ok && prepare_calls>0);
     assert(gEnablePadEmu==0 && gPadEmuSettings==123 && gPadMacroSettings==456); /* restore on return */
 
     /* Saved source 2 is not a physical-disc PADEMU source; stale runtime values must not leak. */
@@ -342,17 +343,17 @@ int main(void) {
     gEnablePadEmu=1;gPadEmuSettings=777;gPadMacroSettings=888;
     expected_pad_enable=0;expected_pad_settings=expected_pad_macros=0;
     discLaunch(NULL);
-    assert(launched==2 && gEnablePadEmu==1 && gPadEmuSettings==777 && gPadMacroSettings==888);
+    assert(launched==3 && gEnablePadEmu==1 && gPadEmuSettings==777 && gPadMacroSettings==888);
 
     /* Saved PADEMU disabled also overrides stale runtime state. */
     reset_launch();saved_pad_enable=0;gEnablePadEmu=1;gPadEmuSettings=111;gPadMacroSettings=222;
     expected_pad_enable=0;expected_pad_settings=expected_pad_macros=0;
     discLaunch(NULL);
-    assert(launched==3 && gEnablePadEmu==1 && gPadEmuSettings==111 && gPadMacroSettings==222);
+    assert(launched==4 && gEnablePadEmu==1 && gPadEmuSettings==111 && gPadMacroSettings==222);
 
     /* The normal launch preparation path can explicitly clear a stale watch list. */
     discCorePrepare(true);assert(watch_count==0 && watch_hash[0]=='\0');
-    puts("PASS: safe disc serials, RAH1 binding, post-network recheck, unsaved in-memory lists, PADEMU isolation, exact BOOT2 handoff and busy ownership");
+    puts("PASS: safe disc serials, RAH1 binding, same-serial swap rejection, memory-only lists, untracked no-link fallback, PADEMU isolation, exact BOOT2 handoff and busy ownership");
 }
 '''
 run('launch',prefix+s+test)
