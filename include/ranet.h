@@ -99,7 +99,7 @@ private:
     void rememberPeer(unsigned int ip);
     /* Waits for a reply, resending the request. Returns the length, -1, or RA_NET_CANCELLED. */
     int ask(int sock, struct sockaddr_in *to, const char *req, char *out, int outmax,
-             int attempts = RA_TRY, int (*cancel)(void) = NULL);
+            int attempts = RA_TRY, int (*cancel)(void) = NULL);
     int askMstack(struct sockaddr_in *to, const char *req, char *out, int asklen, int attempts,
                   int (*cancel)(void) = NULL);
     /* Opens the UDP socket: network up if needed, broadcast allowed,
