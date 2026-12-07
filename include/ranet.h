@@ -54,7 +54,7 @@ public:
 
     /* Broadcasts a discovery request and reports the outcome as two lines
        of text for the notice popup. Returns 1 when a PC client answered. */
-    int netTestLink(char *line1, int sz1, char *line2, int sz2);
+    int netTestLink(char *line1, int sz1, char *line2, int sz2, int (*cancel)(void) = NULL);
 
     /* 1 when a UDP transport (UDPBD, or the UDPFS filesystem chain) owns the
        SMAP NIC. RA must not raise the SMB stack on top of it; the launch drops
@@ -141,6 +141,7 @@ int raAskPCCancellable(const char *hash, const char *serial, const char *savepat
                        char *info, int infosz, char *info2, int info2sz, int (*cancel)(void));
 void raLaunchNetworkUp(void);
 int raNetTestLink(char *line1, int sz1, char *line2, int sz2);
+int raNetTestLinkCancellable(char *line1, int sz1, char *line2, int sz2, int (*cancel)(void));
 void raNetQuickFirstContact(int on);
 int raNetNicBusy(void);
 int raNetNicReserved(void);
