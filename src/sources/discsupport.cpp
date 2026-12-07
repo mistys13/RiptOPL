@@ -310,7 +310,7 @@ void DiscSupport::checkWorker()
             ClearWatchList();
             return;
         }
-        host::ui().raNotice(info[0] ? info[0] : _l(_STR_RA_SUPPORTED),
+        host::ui().raNotice(info[0] ? info : _l(_STR_RA_SUPPORTED),
                         info2[0] ? info2 : _l(_STR_RA_START_TO_TRACK));
     }
     else if (result == 1)
