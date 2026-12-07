@@ -351,11 +351,14 @@ public:
         return enabled != 0;
     }
 
-    void discCorePrepare() override
+    void discCorePrepare(bool clearRaWatchList) override
     {
         sbEnsureIgrUsbDrivers(0);
 #ifdef RETROACHIEVEMENTS
-        ClearWatchList();
+        if (clearRaWatchList)
+            ClearWatchList();
+#else
+        (void)clearRaWatchList;
 #endif
     }
 };
