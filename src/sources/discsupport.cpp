@@ -234,7 +234,7 @@ int discCheckSupportDeferred(void)
 
 void discLaunch(int (*progress)(void))
 {
-    char bootPath[64], startup[16];
+    char bootPath[64], startup[16], currentHash[33];
     if (gDiscSupport.checkBusy()) {
         host::ui().raNotice(_l(_STR_RA_CHECK_RUNNING), NULL);
         return;
@@ -250,6 +250,15 @@ void discLaunch(int (*progress)(void))
         return;
     }
     if (!gDiscSupport.matchesCheck(bootPath, startup)) {
+        host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
+        return;
+    }
+    // BOOT2 and serial can stay identical when a different disc revision is inserted.
+    // Rehash the actual executable at launch so the check authorizes this exact image,
+    // not merely a matching filename.
+    if (raHashDisc(bootPath, startup, currentHash) < 0 ||
+        !discHashEqual(currentHash, gDiscSupport.checkedHash())) {
+        raHashStep("8x-disc-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
     }
