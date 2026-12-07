@@ -37,7 +37,8 @@ public:
        the waiting rounds, -8 when the NIC is owned by a UDP transport and the
        ask was refused without touching the network, -9 when the selected
        Caduceus bridge answered but its RA session is offline, another negative
-       value when the PC did not answer or the transfer broke.
+       value when the PC did not answer or the transfer broke, and RA_NET_CANCELLED
+       when the optional generation callback asks the exchange to stop.
        info (may be NULL) receives the game title, info2 (may be NULL) the
        achievement counts as the PC reported them, e.g. info "Need for Speed:
        Underground 2" and info2 "76 achievements: 3 unlocked, 10 unsupported".
@@ -96,7 +97,7 @@ private:
     static constexpr int RA_TRY_CHUNK = 60; // xeRAbora allows a longer wait once transfer begins
     static int hostIsExplicit();
     void rememberPeer(unsigned int ip);
-    /* Waits for a reply, resending the request. Returns the length or -1. */
+    /* Waits for a reply, resending the request. Returns the length, -1, or RA_NET_CANCELLED. */
     int ask(int sock, struct sockaddr_in *to, const char *req, char *out, int outmax,
              int attempts = RA_TRY, int (*cancel)(void) = NULL);
     int askMstack(struct sockaddr_in *to, const char *req, char *out, int asklen, int attempts,
