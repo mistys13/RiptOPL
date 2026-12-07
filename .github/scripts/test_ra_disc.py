@@ -418,6 +418,7 @@ int main(void) {
     assert(launched==4 && gEnablePadEmu==1 && gPadEmuSettings==111 && gPadMacroSettings==222);
 
     /* A legacy RAQ1 response without an RAH1 tail is trusted only for this live check/launch. */
+    reset_launch();
     assert(discCheckSupportDeferred());legacy_on_check=1;queued_worker();
     assert(!discCheckBusy() && watch_count==1 && watch_hash[0]==0);
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;expected_watch_count=1;
@@ -425,17 +426,20 @@ int main(void) {
     assert(launched==5 && torn_down==1 && watch_count==1 && watch_hash[0]==0);
 
     /* Missing/corrupt RAH1 cache must fall through to a fresh RAQ1 request. */
+    reset_launch();
     int asksBefore=ask_calls, linksBefore=cache_link_calls;
     assert(discCheckSupportDeferred());cache_result=1;cache_hash_mode=1;queued_worker();
     assert(!discCheckBusy() && ask_calls==asksBefore+1 && cache_link_calls==linksBefore &&
            watch_count==1 && !strcmp(watch_hash,disc_hash));
     /* A mismatched cached RAH1 is rejected in the same way. */
+    reset_launch();
     asksBefore=ask_calls;
     assert(discCheckSupportDeferred());cache_result=1;cache_hash_mode=2;queued_worker();
     assert(!discCheckBusy() && ask_calls==asksBefore+1 && cache_link_calls==linksBefore &&
            watch_count==1 && !strcmp(watch_hash,disc_hash));
 
     /* A matching cached RAH1 plus a verified companion skips the RAQ1 download. */
+    reset_launch();
     asksBefore=ask_calls;linksBefore=cache_link_calls;
     assert(discCheckSupportDeferred());cache_result=1;cache_hash_mode=0;cache_link_result=1;queued_worker();
     assert(!discCheckBusy() && ask_calls==asksBefore && cache_link_calls==linksBefore+1 &&
