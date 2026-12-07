@@ -302,6 +302,7 @@ int main(void) {
     /* A failed/legacy RAH1 response cannot authorize a disc by serial alone. */
     hash_mismatch_on_check=1;
     assert(discCheckSupportDeferred());queued_worker();
+    assert(watch_count==0 && watch_hash[0]=='\\0');
     reset_launch();discLaunch(NULL);assert(!launched && !torn_down);
     hash_mismatch_on_check=0;
     assert(discCheckSupportDeferred());queued_worker();
@@ -309,7 +310,7 @@ int main(void) {
 
     /* Same BOOT2 path and serial do not authorize a different executable image. */
     reset_launch();launch_hash_mismatch=1;discLaunch(NULL);
-    assert(!launched && !torn_down && network_calls==0);
+    assert(!launched && !torn_down && network_calls==0 && watch_count==0);
 
     /* A changed BOOT2 path or serial invalidates the checked disc identity. */
     reset_launch();probe_path="cdrom0:\\SLUS_201.74;1";discLaunch(NULL);assert(!launched);
@@ -326,8 +327,8 @@ int main(void) {
     reset_launch();network_drop=1;expected_watch_count=0;discLaunch(NULL);
     assert(launched==1 && torn_down==1 && prepared==1 && network_calls==1 && watch_count==0);
     /* Any unexpected mutation/replacement of the list during network handoff is rejected. */
-    reset_launch();network_hash_mode=1;discLaunch(NULL);assert(launched==1 && !torn_down && network_calls==1);
-    reset_launch();network_hash_mode=2;discLaunch(NULL);assert(launched==1 && !torn_down && network_calls==1);
+    reset_launch();network_hash_mode=1;discLaunch(NULL);assert(launched==1 && !torn_down && network_calls==1 && watch_count==0);
+    reset_launch();network_hash_mode=2;discLaunch(NULL);assert(launched==1 && !torn_down && network_calls==1 && watch_count==0);
 
     /* A valid in-memory RAH1 list remains launchable even when its file was not saved. */
     reset_launch(); /* the test list is memory-only, as with RA_WL_NOT_SAVED */
