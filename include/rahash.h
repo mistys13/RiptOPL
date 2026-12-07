@@ -15,7 +15,9 @@ void raHashSetStepLog(ra_step_fn fn);
 int raHashIsoDirect(const char *isopath, const char *startup, char *out33);
 int raHashPatchImage(const char *isopath, const char *startup, char *out33, unsigned int *checksum);
 
-int raHashDisc(const char *bootPath, const char *startup, char *out33);
+/* Cancelled by the caller's progress/generation callback; out33 stays empty. */
+#define RA_HASH_CANCELLED (-10)
+int raHashDisc(const char *bootPath, const char *startup, char *out33, int (*cancel)(void));
 /* Read-only HDLoader APA logical-sector hashing, using CDVDMAN-compatible
    part_specs from the installed partition descriptor. */
 int raHashHdl(unsigned int start_sector, const char *startup, char *out33);
