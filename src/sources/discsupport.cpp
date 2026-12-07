@@ -37,6 +37,7 @@ public:
             return 0;
         if (++generation_ == 0)
             ++generation_;
+        raNetForgetPeer();
         return 1;
     }
     int checkCurrent(unsigned int generation) const { return generation_ == generation; }
@@ -184,6 +185,7 @@ int DiscSupport::checkSupportDeferred()
         return 0;
     invalidateCheck();
     ClearWatchList();
+    raNetForgetPeer();
     if (++generation_ == 0)
         ++generation_;
     queuedGeneration_ = generation_;
@@ -254,6 +256,7 @@ void DiscSupport::checkWorker()
         raHashStep("8x-cached-watchlist-hash-matched");
         result = raNetTestLinkCancellable(info, sizeof(info), info2, sizeof(info2), &discCheckCancelled);
         if (result == RA_NET_CANCELLED || !checkCurrent(generation)) {
+            raNetForgetPeer();
             ClearWatchList();
             return;
         }
@@ -275,6 +278,7 @@ void DiscSupport::checkWorker()
     result = raAskPCCancellable(hash, startup, prefix, info, sizeof(info), info2, sizeof(info2),
                                  &discCheckCancelled);
     if (result == RA_NET_CANCELLED || !checkCurrent(generation)) {
+        raNetForgetPeer();
         ClearWatchList();
         return;
     }
