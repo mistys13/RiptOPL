@@ -241,7 +241,7 @@ void DiscSupport::checkWorker()
     raHashLogAdd("(disc)", startup, hash);
     result = raAskPCCancellable(hash, startup, prefix, info, sizeof(info), info2, sizeof(info2),
                                  &discCheckCancelled);
-    if (result == -10 || !checkCurrent(generation)) {
+    if (result == RA_NET_CANCELLED || !checkCurrent(generation)) {
         ClearWatchList();
         return;
     }
