@@ -172,14 +172,13 @@ int raAskPCCancellable(const char *hash, const char *serial, const char *savepat
                        char *info, int infosz, char *info2, int info2sz, int (*cancel)(void))
 {
     if (cancel != NULL && cancel())
-        return -10;
-    int result = gRanet.askPc(hash, serial, savepath, info, infosz, info2, info2sz);
-    // askPc installs the received list in memory before returning. If the owner
-    // cancelled while the exchange was in flight, remove that late result before
-    // the I/O worker releases its busy latch and a later launch can begin.
+        return RA_NET_CANCELLED;
+    int result = gRanet.askPc(hash, serial, savepath, info, infosz, info2, info2sz, NULL, cancel);
+    // askPc checks the generation during each poll/chunk and immediately before
+    // installing the list. Keep this final guard as a defence against a late reply.
     if (cancel != NULL && cancel()) {
         ClearWatchList();
-        return -10;
+        return RA_NET_CANCELLED;
     }
     return result;
 }
@@ -309,7 +308,8 @@ unsigned int Ranet::peerIP() const
 /* ask() over mstack:. One devctl per attempt sends the request and waits up
    to the same 10 polls the socket path waits; the retries, the reply-source
    check and replyIP_ are the socket path's. */
-int Ranet::askMstack(struct sockaddr_in *to, const char *req, char *out, int asklen, int attempts)
+int Ranet::askMstack(struct sockaddr_in *to, const char *req, char *out, int asklen, int attempts,
+                       int (*cancel)(void))
 {
     int len = strlen(req);
 
@@ -322,8 +322,12 @@ int Ranet::askMstack(struct sockaddr_in *to, const char *req, char *out, int ask
     memcpy(xreq_.data, req, len);
 
     for (int t = 0; t < attempts; t++) {
+        if (cancel != NULL && cancel())
+            return RA_NET_CANCELLED;
         int got = fileXioDevctl(MSTACK_XCHG_DEVICE, MSTACK_DEVCTL_UDP_XCHG, &xreq_, MSTACK_XCHG_REQ_HDR + len,
                                 &xreply_, sizeof(xreply_));
+        if (cancel != NULL && cancel())
+            return RA_NET_CANCELLED;
         if (got <= 0)
             continue;
         if (to->sin_addr.s_addr != htonl(INADDR_BROADCAST) && xreply_.src_ip != to->sin_addr.s_addr)
@@ -342,7 +346,8 @@ int Ranet::askMstack(struct sockaddr_in *to, const char *req, char *out, int ask
 /* Waits for a reply, resending the request. Returns the length or -1.
    The socket is non-blocking; SO_RCVTIMEO is not to be trusted on this
    stack. A unicast request accepts its reply only from that host. */
-int Ranet::ask(int sock, struct sockaddr_in *to, const char *req, char *out, int outmax, int attempts)
+int Ranet::ask(int sock, struct sockaddr_in *to, const char *req, char *out, int outmax, int attempts,
+                 int (*cancel)(void))
 {
     int t;
 
@@ -352,30 +357,41 @@ int Ranet::ask(int sock, struct sockaddr_in *to, const char *req, char *out, int
     if (asklen > RA_RECV_MAX)
         asklen = RA_RECV_MAX;
 
+    if (cancel != NULL && cancel())
+        return RA_NET_CANCELLED;
     if (quickTries_ > 0 && attempts == RA_TRY)
         attempts = quickTries_;
     if (sock == RA_LINK_MSTACK) {
-        int got = askMstack(to, req, out, asklen, attempts);
+        int got = askMstack(to, req, out, asklen, attempts, cancel);
         if (got > 0)
             quickTries_ = 0; // the PC is there: later asks get their full wait
         return got;
     }
 
     for (t = 0; t < attempts; t++) {
+        if (cancel != NULL && cancel())
+            return RA_NET_CANCELLED;
         struct sockaddr_in from;
         socklen_t fromlen = sizeof(from);
         int got, w;
 
         /* Drop replies to earlier retransmits: a late one would pass for
            the answer to this request. */
-        while (recvfrom(sock, out, asklen, RA_MSG_DONTWAIT, (struct sockaddr *)&from, &fromlen) > 0)
+        while (recvfrom(sock, out, asklen, RA_MSG_DONTWAIT, (struct sockaddr *)&from, &fromlen) > 0) {
+            if (cancel != NULL && cancel())
+                return RA_NET_CANCELLED;
             fromlen = sizeof(from);
+        }
+        if (cancel != NULL && cancel())
+            return RA_NET_CANCELLED;
 
         sendto(sock, req, strlen(req), 0, (struct sockaddr *)to, sizeof(*to));
 
         /* The reply may take a moment, so poll several times before
            resending. */
         for (w = 0; w < 10; w++) {
+            if (cancel != NULL && cancel())
+                return RA_NET_CANCELLED;
             got = recvfrom(sock, out, asklen, RA_MSG_DONTWAIT, (struct sockaddr *)&from, &fromlen);
 
             if (got > 0) {
@@ -541,14 +557,17 @@ int Ranet::configuredTarget(struct sockaddr_in *to, int port)
    before the engine on that same PC is asked anything. On success the target
    moves to the bridge's engine port (ask() accepted the reply only from that
    host). 0, -9 (offline) or another negative. */
-int Ranet::caduceusSession(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize)
+int Ranet::caduceusSession(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize,
+                              int (*cancel)(void))
 {
     char req[48];
 
     if (!configuredTarget(to, RA_CADUCEUS_PORT))
         return -2;
     snprintf(req, sizeof(req), "CADQ2 %s", hash);
-    int got = ask(sock, to, req, rx, rxsize);
+    int got = ask(sock, to, req, rx, rxsize, RA_TRY, cancel);
+    if (got == RA_NET_CANCELLED)
+        return RA_NET_CANCELLED;
     int session = got > 0 ? raCaduceusSessionReply(rx, hash) : -2;
     if (session == 0)
         to->sin_port = htons(RA_PORT);
@@ -557,11 +576,12 @@ int Ranet::caduceusSession(int sock, struct sockaddr_in *to, const char *hash, c
 
 /* Xerabora broadcasts unless an explicit companion IP is set; Caduceus goes
    through its session bridge. 0 when `to` is ready, else the askPc result. */
-int Ranet::pcTarget(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize)
+int Ranet::pcTarget(int sock, struct sockaddr_in *to, const char *hash, char *rx, int rxsize,
+                       int (*cancel)(void))
 {
     broadcastTarget(to);
     if (gRAMode == RA_MODE_CADUCEUS)
-        return caduceusSession(sock, to, hash, rx, rxsize);
+        return caduceusSession(sock, to, hash, rx, rxsize, cancel);
     if (hostIsExplicit() && !configuredTarget(to, RA_PORT))
         return -2;
     return 0;
@@ -591,7 +611,8 @@ static int raExpectedChunkLength(int total, int chunks, int index)
 }
 
 int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
-                 char *info, int infosz, char *info2, int info2sz, const RaPatchRequest *patch)
+                 char *info, int infosz, char *info2, int info2sz, const RaPatchRequest *patch,
+                 int (*cancel)(void))
 {
     struct sockaddr_in to;
     char req[112];
@@ -600,6 +621,8 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
     int sock, got;
     int total = 0, chunks = 0, received = 0, i;
 
+    if (cancel != NULL && cancel())
+        return RA_NET_CANCELLED;
     /* A failed or mismatched new support check must not reuse an old peer. */
     if (patch == NULL)
         forgetPeer();
@@ -618,6 +641,10 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
     }
     if (sock < 0)
         return -1;
+    if (cancel != NULL && cancel()) {
+        closePcLink(sock);
+        return RA_NET_CANCELLED;
+    }
     if (sock == RA_LINK_MSTACK)
         raHashStep("6-mstack-link");
 
@@ -630,7 +657,7 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
         to.sin_addr.s_addr = patch->host; // Use the same companion that offered these kinds.
         snprintf(req, sizeof(req), "RAQ1 %s %s%s %08X %X", hash, serial, myaddr, patch->checksum, patch->kinds);
     } else {
-        got = pcTarget(sock, &to, hash, rx_, sizeof(rx_));
+        got = pcTarget(sock, &to, hash, rx_, sizeof(rx_), cancel);
         if (got != 0) {
             closePcLink(sock);
             return got;
@@ -640,7 +667,11 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
     }
     LOG("RA: asking the PC about %s\n", hash);
 
-    got = raqAsk(sock, &to, req);
+    got = raqAsk(sock, &to, req, cancel);
+    if (got == RA_NET_CANCELLED) {
+        closePcLink(sock);
+        return RA_NET_CANCELLED;
+    }
     if (got == -2 || got == -7) {
         LOG("RA: %s\n", got == -2 ? "no reply from the PC" : "PC is still identifying the image");
         closePcLink(sock);
@@ -724,7 +755,11 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
         /* A reply carrying another chunk's index is a leftover from an
            earlier request: ask again rather than fail. */
         for (int attempt = 0; attempt < 3; attempt++) {
-            got = ask(sock, &to, req, rx_, sizeof(rx_), chunkAttempts);
+            got = ask(sock, &to, req, rx_, sizeof(rx_), chunkAttempts, cancel);
+            if (got == RA_NET_CANCELLED) {
+                closePcLink(sock);
+                return RA_NET_CANCELLED;
+            }
             if (got <= 0) {
                 LOG("RA: chunk %d did not arrive\n", i);
                 closePcLink(sock);
@@ -758,6 +793,8 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
         LOG("RA: chunks add up to %d bytes, expected %d\n", received, total);
         return -6;
     }
+    if (cancel != NULL && cancel())
+        return RA_NET_CANCELLED;
 
     if (patch != NULL)
         return raPatchSaveReply(savepath, serial, hash, patch->kinds, wl_, total);
@@ -1001,14 +1038,18 @@ int Ranet::netTestLink(char *line1, int sz1, char *line2, int sz2)
 /* RAQ1 with the WAIT rounds: WAIT means the PC hears us and is asking the RA server about
    this image, so keep asking while it answers that way. The reply stays in rx_.
    0 = "RAA1 OK", 1 = anything else (NO), -2 = silent, -7 = still identifying. */
-int Ranet::raqAsk(int sock, struct sockaddr_in *to, const char *req)
+int Ranet::raqAsk(int sock, struct sockaddr_in *to, const char *req, int (*cancel)(void))
 {
-    int got = ask(sock, to, req, rx_, sizeof(rx_));
+    int got = ask(sock, to, req, rx_, sizeof(rx_), RA_TRY, cancel);
 
     for (int w = 0; got > 0 && w < RA_WAIT_ROUNDS && strncmp(rx_, "RAA1 WAIT", 9) == 0; w++) {
+        if (cancel != NULL && cancel())
+            return RA_NET_CANCELLED;
         DelayThread(RA_WAIT_PAUSE_MS * 1000);
-        got = ask(sock, to, req, rx_, sizeof(rx_));
+        got = ask(sock, to, req, rx_, sizeof(rx_), RA_TRY, cancel);
     }
+    if (got == RA_NET_CANCELLED)
+        return RA_NET_CANCELLED;
     if (got <= 0)
         return -2;
     if (strncmp(rx_, "RAA1 WAIT", 9) == 0)
