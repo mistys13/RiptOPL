@@ -168,6 +168,22 @@ int raAskPC(const char *hash, const char *serial, const char *savepath,
     return gRanet.askPc(hash, serial, savepath, info, infosz, info2, info2sz);
 }
 
+int raAskPCCancellable(const char *hash, const char *serial, const char *savepath,
+                       char *info, int infosz, char *info2, int info2sz, int (*cancel)(void))
+{
+    if (cancel != NULL && cancel())
+        return -10;
+    int result = gRanet.askPc(hash, serial, savepath, info, infosz, info2, info2sz);
+    // askPc installs the received list in memory before returning. If the owner
+    // cancelled while the exchange was in flight, remove that late result before
+    // the I/O worker releases its busy latch and a later launch can begin.
+    if (cancel != NULL && cancel()) {
+        ClearWatchList();
+        return -10;
+    }
+    return result;
+}
+
 void raLaunchNetworkUp(void)
 {
     gRanet.launchNetworkUp();
