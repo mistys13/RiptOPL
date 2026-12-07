@@ -184,6 +184,7 @@ prefix='''
 enum { '''+', '.join(labels)+''' };
 #define _l(x) "notice"
 #define SYS_DISC_CANCELLED (-4)
+#define RA_HASH_CANCELLED (-10)
 enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
 static int launched, torn_down, queue_count, prepared, prepare_calls;
