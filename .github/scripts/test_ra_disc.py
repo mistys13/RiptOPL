@@ -195,7 +195,7 @@ enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
 static int launched, torn_down, queue_count, prepared, prepare_calls;
 static int network_drop, network_hash_mode, network_calls, ask_result, hash_mismatch_on_check, launch_hash_mismatch;
-static int cancel_on_hash, cancel_on_ask;
+static int cancel_on_hash, cancel_on_ask, legacy_on_check;
 int discCheckCancel(void);
 static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
 static const char *disc_hash="0123456789abcdef0123456789abcdef";
@@ -238,8 +238,9 @@ static int raAskPCCancellable(const char*h,const char*s,const char*p,char*i,int 
     if (cancel != NULL && cancel()) return RA_NET_CANCELLED;
     if (ask_result==0) {
         watch_count=1;
-        strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
-        /* The in-memory RAH1 remains valid even when RA_WL_NOT_SAVED is reported. */
+        if (legacy_on_check) {watch_hash[0]='\\0';legacy_on_check=0;}
+        else strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
+        /* The in-memory list remains valid even when RA_WL_NOT_SAVED is reported. */
     }
     if (cancel_on_ask) {
         cancel_on_ask=0;
@@ -268,7 +269,7 @@ static bool discPadEmuDefaults(unsigned int &pad,unsigned int &macros) {
 }
 static void mmceSendGameID(const char *s,const char *p,int mode) {
     assert(prepared==1);
-    if (watch_count>0) assert(!strcmp(watch_hash,disc_hash));
+    if (watch_count>0 && watch_hash[0]!='\\0') assert(!strcmp(watch_hash,disc_hash));
     assert(!strcmp(s,"SLUS_201.74") && p==NULL && mode==0);
 }
 static void deinit(int a,int b) {assert(a==NO_EXCEPTION && b==IO_MODE_SELECTED_ALL);torn_down++;}
@@ -285,7 +286,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
 test=r'''
 static void reset_launch(void) {
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;launch_hash_mismatch=0;
-    cancel_on_hash=cancel_on_ask=0;
+    cancel_on_hash=cancel_on_ask=legacy_on_check=0;
     expected_watch_count=1;watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
@@ -386,9 +387,16 @@ int main(void) {
     discLaunch(NULL);
     assert(launched==4 && gEnablePadEmu==1 && gPadEmuSettings==111 && gPadMacroSettings==222);
 
+    /* A legacy RAQ1 response without an RAH1 tail is trusted only for this live check/launch. */
+    assert(discCheckSupportDeferred());legacy_on_check=1;queued_worker();
+    assert(!discCheckBusy() && watch_count==1 && watch_hash[0]=='\0');
+    prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;expected_watch_count=1;
+    discLaunch(NULL);
+    assert(launched==5 && torn_down==1 && watch_count==1 && watch_hash[0]=='\0');
+
     /* The normal launch preparation path can explicitly clear a stale watch list. */
     discCorePrepare(true);assert(watch_count==0 && watch_hash[0]=='\0');
-    puts("PASS: safe disc serials, RAH1 binding, same-serial swap rejection, memory-only lists, untracked no-link fallback, PADEMU isolation, exact BOOT2 handoff and busy ownership");
+    puts("PASS: safe disc serials, RAH1 binding, same-serial swap rejection, memory-only and live-legacy lists, cancellation generations, untracked no-link fallback, PADEMU isolation, exact BOOT2 handoff and busy ownership");
 }
 '''
 run('launch',prefix+s+test)
