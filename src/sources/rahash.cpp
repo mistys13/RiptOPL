@@ -580,6 +580,11 @@ int RaHash::hashBootExec(const RaSrc &src, const char *startup, char *out33, uns
         left -= (unsigned int)got;
     }
 
+    // Cancellation can arrive after the final read. Do not publish a hash
+    // for a generation the caller has already abandoned.
+    if (cancel != NULL && cancel())
+        return RA_HASH_CANCELLED;
+
     md5_finish(&md5, digest);
     md5_hex(digest, out33);
     if (checksum != NULL)
@@ -685,6 +690,11 @@ int RaHash::hashDisc(const char *bootPath, const char *startup, char *out33, int
                     break;
                 md5_append(&md5, (const md5_byte_t *)g_chunk, got);
                 left -= got;
+            }
+            if (cancel != NULL && cancel()) {
+                close(fd);
+                out33[0] = '\0';
+                return RA_HASH_CANCELLED;
             }
             if (left == 0) {
                 md5_finish(&md5, digest);
