@@ -244,6 +244,34 @@ void DiscSupport::checkWorker()
         return;
     }
     raHashLogAdd("(disc)", startup, hash);
+
+    // Prefer a cached watch list only when its RAH1 tail proves it belongs to
+    // this freshly hashed physical disc. A legacy or damaged cache is never an
+    // authorization; it falls through to a fresh RAQ1 exchange.
+    int cachedCount = sbReadWatchList(prefix, startup);
+    const char *cachedHash = GetWatchHash();
+    if (cachedCount > 0 && cachedHash[0] != '\0' && discHashEqual(hash, cachedHash)) {
+        raHashStep("8x-cached-watchlist-hash-matched");
+        result = raNetTestLinkCancellable(info, sizeof(info), info2, sizeof(info2), &discCheckCancelled);
+        if (result == RA_NET_CANCELLED || !checkCurrent(generation)) {
+            ClearWatchList();
+            return;
+        }
+        if (result == 1) {
+            if (!checkCurrent(generation)) {
+                ClearWatchList();
+                return;
+            }
+            rememberCheck(bootPath, startup, hash, generation, 0);
+            raHashStep("8x-cached-watchlist-peer-verified");
+            host::ui().raNotice(_l(_STR_RA_SUPPORTED), _l(_STR_RA_START_TO_TRACK));
+            return;
+        }
+    }
+
+    // Missing/corrupt/legacy cache, or a cache whose peer did not answer:
+    // clear it and ask the PC for a fresh list bound to the current MD5.
+    ClearWatchList();
     result = raAskPCCancellable(hash, startup, prefix, info, sizeof(info), info2, sizeof(info2),
                                  &discCheckCancelled);
     if (result == RA_NET_CANCELLED || !checkCurrent(generation)) {
@@ -251,8 +279,9 @@ void DiscSupport::checkWorker()
         return;
     }
     if (result == 0) {
-        // A legacy list without RAH1 may still serve ordinary image launches, but it
-        // must never authorize a physical-disc launch by serial alone.
+        // A legacy PC response has no RAH1 tail. It is trusted only for this
+        // live RAQ1 session (the request carried the freshly computed disc hash),
+        // never as a reusable cached watch-list authorization.
         const char *watchHash = GetWatchHash();
         if (GetWatchCount() <= 0 || (watchHash[0] != '\0' && !discHashEqual(hash, watchHash))) {
             ClearWatchList();
@@ -264,9 +293,6 @@ void DiscSupport::checkWorker()
             ClearWatchList();
             return;
         }
-        // A legacy PC response has no RAH1 tail. It is trusted only for this
-        // live RAQ1 session (the request carried the freshly computed disc hash),
-        // never as a reusable cached watch-list authorization.
         rememberCheck(bootPath, startup, hash, generation, watchHash[0] == '\0');
         host::ui().raNotice(info[0] ? info : _l(_STR_RA_SUPPORTED),
                         info2[0] ? info2 : _l(_STR_RA_START_TO_TRACK));
