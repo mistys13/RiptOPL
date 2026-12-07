@@ -172,13 +172,23 @@ prefix='''
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#define PADEMU 1
 enum { '''+', '.join(labels)+''' };
 #define _l(x) "notice"
 #define SYS_DISC_CANCELLED (-4)
 enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
-static int launched, torn_down, queue_count;
-static const char *probe_path="cdrom0:\\\\SLUS_201.74;1", *home="mc0:/OPL";
+static int launched, torn_down, queue_count, prepared, prepare_calls;
+static int network_drop, load_result=1, ask_result, hash_mismatch_on_check;
+static int load_hash_mode, file_saved;
+static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
+static const char *disc_hash="0123456789abcdef0123456789abcdef";
+static const char *other_hash="ffffffffffffffffffffffffffffffff";
+static char watch_hash[33];
+static int gEnablePadEmu, gPadEmuSettings, gPadMacroSettings;
+static int saved_pad_enable, saved_pad_settings, saved_pad_macros;
+static int expected_pad_enable, expected_pad_settings, expected_pad_macros;
+static int launch_path_ok, core_calls;
 static int sbHashGameBusy(void) {return image_busy;}
 static int browser_busy;
 static int achievementsBusy(void) {return browser_busy;}
@@ -188,51 +198,143 @@ static void guiShowRANotice(const char *a,const char *b) {(void)a;(void)b;}
 static void raHashLogOpen(const char *p) {(void)p;}
 static void raHashStep(const char *s) {(void)s;}
 static void raHashSetStepLog(void(*f)(const char*)) {(void)f;}
-static void ClearWatchList(void) {}
-static int raHashDisc(const char *p,const char *s,char *h) {(void)p;(void)s;h[0]=0;return -1;}
+static void ClearWatchList(void) {watch_count=0;watch_hash[0]='\\0';}
+static int GetWatchCount(void) {return watch_count;}
+static const char *GetWatchHash(void) {return watch_hash;}
+static int raHashDisc(const char *p,const char *s,char *h) {
+    assert(p!=NULL && !strcmp(s,"SLUS_201.74"));
+    if (probe_result<0) return -1;
+    strcpy(h,disc_hash);return 0;
+}
 static void raHashLogAdd(const char *p,const char *s,const char *h) {(void)p;(void)s;(void)h;}
-static int raAskPC(const char*h,const char*s,const char*p,char*i,int n,char*j,int m) {(void)h;(void)s;(void)p;(void)i;(void)n;(void)j;(void)m;return -1;}
+static int raAskPC(const char*h,const char*s,const char*p,char*i,int n,char*j,int m) {
+    (void)s;(void)p;(void)i;(void)n;(void)j;(void)m;
+    if (ask_result==0) {
+        watch_count=1;
+        strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
+        file_saved=0; /* RAH1 remains valid in memory even when RA_WL_NOT_SAVED is reported. */
+    }
+    return ask_result;
+}
 static void raHashLogClose(void) {}
-static int ioPutRequest(int mode,void *fn) {(void)mode;(void)fn;queue_count++;return queued_result;}
-static int sbLoadWatchList(const char *p,const char *s) {assert(!strcmp(p,"mc0:/OPL/"));assert(!strcmp(s,"SLUS_201.74"));return watch_count;}
-static void mmceSendGameID(const char *s,const char *p,int mode) {assert(!strcmp(s,"SLUS_201.74"));assert(p==NULL && mode==0);}
-static int igr_checks;
-static void sbEnsureIgrUsbDrivers(int compat) {assert(compat==0 && !torn_down);igr_checks++;}
+static void (*queued_worker)(void);
+static int ioPutRequest(int mode,void *fn) {(void)mode;queue_count++;queued_worker=(void (*)(void))fn;return queued_result;}
+static int sbLoadWatchList(const char *p,const char *s) {
+    assert(prepared==1);
+    assert(!strcmp(p,"mc0:/OPL/") && !strcmp(s,"SLUS_201.74"));
+    if (network_drop) {watch_count=0;watch_hash[0]='\\0';}
+    else if (load_hash_mode==1) watch_hash[0]='\\0';
+    else if (load_hash_mode==2) strcpy(watch_hash,other_hash);
+    return load_result;
+}
+static void discCorePrepare(bool clearRaWatchList) {
+    prepare_calls++;prepared=1;
+    if (clearRaWatchList) ClearWatchList();
+}
+static bool discPadEmuDefaults(unsigned int &pad,unsigned int &macros) {
+    pad=(unsigned int)saved_pad_settings;macros=(unsigned int)saved_pad_macros;
+    return saved_pad_enable!=0;
+}
+static void mmceSendGameID(const char *s,const char *p,int mode) {
+    assert(prepared==1 && watch_count>0 && !strcmp(watch_hash,disc_hash));
+    assert(!strcmp(s,"SLUS_201.74") && p==NULL && mode==0);
+}
 static void deinit(int a,int b) {assert(a==NO_EXCEPTION && b==IO_MODE_SELECTED_ALL);torn_down++;}
-static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void*q,int logo,unsigned flags) {
-assert(!strcmp(s,"SLUS_201.74") && !strcmp(m,"DISC_MODE"));assert(!n && !p && !k && !q && logo==1 && flags==0);assert(torn_down==1);launched++;
+static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void*q,int logo,unsigned flags,const char *path) {
+    assert(!strcmp(s,"SLUS_201.74") && !strcmp(m,"DISC_MODE"));
+    assert(!n && !p && !k && !q && logo==1 && flags==0);
+    assert(!strcmp(path,probe_path));launch_path_ok=1;
+    assert(torn_down==1);
+    assert(gEnablePadEmu==expected_pad_enable && gPadEmuSettings==expected_pad_settings &&
+           gPadMacroSettings==expected_pad_macros);
+    launched++;core_calls++;
 }
 '''
 test=r'''
+static void reset_launch(void) {
+    prepared=0;network_drop=0;load_result=1;load_hash_mode=0;
+    torn_down=0;launch_path_ok=0;expected_pad_enable=0;
+    expected_pad_settings=expected_pad_macros=0;
+}
 int main(void) {
     char boot[64],startup[16],prefix[120],long_home[150];
+    probe_path="cdrom0:\\SLUS_201.74;2";
     assert(discIdentity(boot,startup,NULL)==0 && !strcmp(startup,"SLUS_201.74"));
-    probe_path="cdrom0:\\DIR\\SLUS_201.74;1";assert(discIdentity(boot,startup,NULL)<0);
+    assert(!strcmp(boot,probe_path));
+    probe_path="cdrom0:\\DIR\\SLUS_201.74;1";assert(discIdentity(boot,startup,NULL)<0 && startup[0]==0);
     probe_path="cdrom0:\\1234567890123456;1";assert(discIdentity(boot,startup,NULL)<0);
+    probe_path="cdrom0:\\SLUS_201.74;1x";assert(discIdentity(boot,startup,NULL)<0);
+    probe_path="cdrom0:\\..;1";assert(discIdentity(boot,startup,NULL)<0);
+    probe_path="cdrom0:\\SLUS_201.74/evil;1";assert(discIdentity(boot,startup,NULL)<0);
     probe_path="mass0:/SLUS_201.74";assert(discIdentity(boot,startup,NULL)<0);
-    probe_path="cdrom0:\\SLUS_201.74;1";
+    probe_path="cdrom0:\\SLUS_201.74;2";
     assert(discSupportPrefix(prefix,sizeof(prefix))==0 && !strcmp(prefix,"mc0:/OPL/"));
     home="mc0:";assert(discSupportPrefix(prefix,sizeof(prefix))==0 && !strcmp(prefix,home));
     home="mc0:/OPL/";assert(discSupportPrefix(prefix,sizeof(prefix))==0 && !strcmp(prefix,home));
     memset(long_home,'x',sizeof(long_home)-1);long_home[sizeof(long_home)-1]=0;home=long_home;
     assert(discSupportPrefix(prefix,sizeof(prefix))<0);
     home=NULL;assert(discSupportPrefix(prefix,sizeof(prefix))<0);home="mc0:/OPL";
+
     image_busy=1;assert(!discCheckSupportDeferred() && queue_count==0);image_busy=0;
-    browser_busy=1;assert(discCheckBusy() && !discCheckSupportDeferred() && queue_count==0);browser_busy=0; // a browser page in flight
+    browser_busy=1;assert(discCheckBusy() && !discCheckSupportDeferred() && queue_count==0);browser_busy=0;
     queued_result=-1;assert(!discCheckSupportDeferred() && !discCheckBusy());
-    queued_result=IO_OK;assert(discCheckSupportDeferred() && discCheckBusy());
+    queued_result=IO_OK;ask_result=0;hash_mismatch_on_check=0;
+    assert(discCheckSupportDeferred() && discCheckBusy());
     assert(!discCheckSupportDeferred());
-    gRATelemetry=1;watch_count=1;discLaunch(NULL);assert(!launched && !torn_down);
-    discCheckWorker();assert(!discCheckBusy());
-    gRATelemetry=0;discLaunch(NULL);assert(!launched);
-    gRATelemetry=1;watch_count=0;discLaunch(NULL);assert(!launched && !torn_down);
-    watch_count=1;probe_result=-1;discLaunch(NULL);assert(!launched && !torn_down);
-    // A cancelled wait must survive discIdentity verbatim, not collapse into a generic -1:
-    // discLaunch keys its error notice off that code being distinguishable (issue #465).
+    gRATelemetry=1;reset_launch();discLaunch(NULL);assert(!launched && !torn_down); /* no completed check yet */
+    queued_worker();assert(!discCheckBusy() && watch_count==1 && !strcmp(watch_hash,disc_hash));
+
+    /* A failed/legacy RAH1 response cannot authorize a disc by serial alone. */
+    hash_mismatch_on_check=1;
+    assert(discCheckSupportDeferred());queued_worker();
+    reset_launch();discLaunch(NULL);assert(!launched && !torn_down);
+    hash_mismatch_on_check=0;
+    assert(discCheckSupportDeferred());queued_worker();
+    assert(watch_count==1 && !strcmp(watch_hash,disc_hash));
+
+    /* A changed BOOT2 path or serial invalidates the checked disc identity. */
+    reset_launch();probe_path="cdrom0:\\SLUS_201.74;1";discLaunch(NULL);assert(!launched);
+    probe_path="cdrom0:\\SLES_123.45;1";discLaunch(NULL);assert(!launched);
+    probe_path="cdrom0:\\SLUS_201.74;2";
+
+    /* A user-cancelled probe stays distinct and never tears OPL down. */
     probe_result=SYS_DISC_CANCELLED;assert(discIdentity(boot,startup,NULL)==SYS_DISC_CANCELLED);
-    discLaunch(NULL);assert(!launched && !torn_down);
-    probe_result=0;discLaunch(NULL);assert(launched==1 && torn_down==1 && igr_checks==1);
-    puts("PASS: disc identity, settings paths, busy/queue failure, telemetry and watch-list gates, cancel pass-through, PS2LOGO handoff");
+    reset_launch();discLaunch(NULL);assert(!launched && !torn_down);
+    probe_result=0;
+
+    /* Network bring-up can clear the list after sbLoadWatchList reports a hit. */
+    reset_launch();network_drop=1;discLaunch(NULL);assert(!launched && !torn_down && prepared==1);
+    network_drop=0;
+    /* Missing or mismatched RAH1 after load is rejected too. */
+    reset_launch();load_hash_mode=1;discLaunch(NULL);assert(!launched && !torn_down);
+    reset_launch();load_hash_mode=2;discLaunch(NULL);assert(!launched && !torn_down);
+    reset_launch();load_result=0;discLaunch(NULL);assert(!launched && !torn_down);
+
+    /* A valid in-memory RAH1 list remains launchable even when its file was not saved. */
+    reset_launch();file_saved=0;
+    saved_pad_enable=1;saved_pad_settings=65792;saved_pad_macros=7;
+    gEnablePadEmu=0;gPadEmuSettings=123;gPadMacroSettings=456;
+    expected_pad_enable=1;expected_pad_settings=65792;expected_pad_macros=7;
+    discLaunch(NULL);
+    assert(launched==1 && torn_down==1 && launch_path_ok && prepare_calls>0);
+    assert(gEnablePadEmu==0 && gPadEmuSettings==123 && gPadMacroSettings==456); /* restore on return */
+
+    /* Saved source 2 is not a physical-disc PADEMU source; stale runtime values must not leak. */
+    reset_launch();saved_pad_enable=1;saved_pad_settings=65794;saved_pad_macros=9;
+    gEnablePadEmu=1;gPadEmuSettings=777;gPadMacroSettings=888;
+    expected_pad_enable=0;expected_pad_settings=expected_pad_macros=0;
+    discLaunch(NULL);
+    assert(launched==2 && gEnablePadEmu==1 && gPadEmuSettings==777 && gPadMacroSettings==888);
+
+    /* Saved PADEMU disabled also overrides stale runtime state. */
+    reset_launch();saved_pad_enable=0;gEnablePadEmu=1;gPadEmuSettings=111;gPadMacroSettings=222;
+    expected_pad_enable=0;expected_pad_settings=expected_pad_macros=0;
+    discLaunch(NULL);
+    assert(launched==3 && gEnablePadEmu==1 && gPadEmuSettings==111 && gPadMacroSettings==222);
+
+    /* The normal launch preparation path can explicitly clear a stale watch list. */
+    discCorePrepare(true);assert(watch_count==0 && watch_hash[0]=='\\0');
+    puts("PASS: safe disc serials, RAH1 binding, post-network recheck, unsaved in-memory lists, PADEMU isolation, exact BOOT2 handoff and busy ownership");
 }
 '''
 run('launch',prefix+s+test)
@@ -354,7 +456,7 @@ static bool discPadEmuDefaults(unsigned &pad, unsigned &macros)
     return savedEnable != 0;
 }
 // The IGR USB drivers are fetched while mc0: is still the boot card: before the MMCE switch.
-static void discCorePrepare() { assert(mmceCalls == 0); igrDrivers++; }
+static void discCorePrepare(bool clearRaWatchList) { assert(mmceCalls == 0 && clearRaWatchList); igrDrivers++; }
 static void mmceSendGameID(const char *id, void *, int) { assert(strcmp(id, "SLUS_201.74") == 0); mmceCalls++; }
 static void deinit(int, int) { deinitCalls++; mmceCalls = 0; }
 static void LoadExecPS2(const char *elf, int argc, char **argv)
