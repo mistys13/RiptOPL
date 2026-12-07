@@ -21,7 +21,7 @@ def compile_checked(cmd):
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if proc.returncode:
         # run_tests.sh prints only the tail of a failed test; keep compiler diagnostics at the end.
-        print(proc.stdout[-6000:], file=sys.stderr)
+        print(proc.stdout[-6000:], file=_sys.stderr)
         raise SystemExit(proc.returncode)
 
 
