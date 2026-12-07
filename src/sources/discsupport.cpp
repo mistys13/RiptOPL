@@ -266,6 +266,12 @@ void DiscSupport::checkWorker()
                 return;
             }
             rememberCheck(bootPath, startup, hash, generation, 0);
+            if (!checkCurrent(generation)) {
+                invalidateCheck();
+                raNetForgetPeer();
+                ClearWatchList();
+                return;
+            }
             raHashStep("8x-cached-watchlist-peer-verified");
             host::ui().raNotice(_l(_STR_RA_SUPPORTED), _l(_STR_RA_START_TO_TRACK));
             return;
@@ -298,7 +304,13 @@ void DiscSupport::checkWorker()
             return;
         }
         rememberCheck(bootPath, startup, hash, generation, watchHash[0] == '\0');
-        host::ui().raNotice(info[0] ? info : _l(_STR_RA_SUPPORTED),
+        if (!checkCurrent(generation)) {
+            invalidateCheck();
+            raNetForgetPeer();
+            ClearWatchList();
+            return;
+        }
+        host::ui().raNotice(info[0] ? info[0] : _l(_STR_RA_SUPPORTED),
                         info2[0] ? info2 : _l(_STR_RA_START_TO_TRACK));
     }
     else if (result == 1)
