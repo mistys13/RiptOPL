@@ -302,7 +302,7 @@ int main(void) {
     /* A failed/legacy RAH1 response cannot authorize a disc by serial alone. */
     hash_mismatch_on_check=1;
     assert(discCheckSupportDeferred());queued_worker();
-    assert(watch_count==0 && watch_hash[0]=='\\0');
+    assert(watch_count==0 && watch_hash[0]=='\0');
     reset_launch();discLaunch(NULL);assert(!launched && !torn_down);
     hash_mismatch_on_check=0;
     assert(discCheckSupportDeferred());queued_worker();
