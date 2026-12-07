@@ -106,6 +106,7 @@ with tempfile.TemporaryDirectory(prefix='ra-ps1-') as directory:
 #include "include/md5.h"
 #include "include/hdl_layout.h"
 typedef void (*ra_step_fn)(const char *);
+#define RA_HASH_CANCELLED (-10)
 static unsigned max_hdd_sectors;
 static int hddReadSectors(unsigned int lba,unsigned int n,void *out) {
     FILE *f=fopen("hdd.raw","rb");int ok=0;
