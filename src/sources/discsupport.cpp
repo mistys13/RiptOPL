@@ -34,20 +34,71 @@ public:
     void launch(int (*progress)(void));
     void checkWorker();
 
+    void invalidateCheck()
+    {
+        checked_ = 0;
+        checkedBootPath_[0] = checkedStartup_[0] = checkedHash_[0] = '\0';
+    }
+
+    void rememberCheck(const char *bootPath, const char *startup, const char *hash)
+    {
+        snprintf(checkedBootPath_, sizeof(checkedBootPath_), "%s", bootPath);
+        snprintf(checkedStartup_, sizeof(checkedStartup_), "%s", startup);
+        snprintf(checkedHash_, sizeof(checkedHash_), "%s", hash);
+        checked_ = 1; // publish only after all identity fields are complete
+    }
+
+    int matchesCheck(const char *bootPath, const char *startup) const
+    {
+        return checked_ && strcmp(checkedBootPath_, bootPath) == 0 &&
+               strcmp(checkedStartup_, startup) == 0 && checkedHash_[0] != '\0';
+    }
+
+    const char *checkedHash() const { return checkedHash_; }
+
 private:
     volatile int busy_ = 0;
+    volatile int checked_ = 0;
+    char checkedBootPath_[64] = {};
+    char checkedStartup_[16] = {};
+    char checkedHash_[33] = {};
 };
 
 static DiscSupport gDiscSupport;
 
+// Compare the RAH1 tail with the exact image hash checked by the PC. RAH1 permits
+// upper- or lower-case hex, while rcheevos emits lower-case MD5.
+static int discHashEqual(const char *a, const char *b)
+{
+    int i;
+    if (a == NULL || b == NULL || strlen(a) != 32 || strlen(b) != 32)
+        return 0;
+    for (i = 0; i < 32; i++) {
+        char x = a[i], y = b[i];
+        if (x >= 'A' && x <= 'F')
+            x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'F')
+            y = (char)(y - 'A' + 'a');
+        if (x != y)
+            return 0;
+    }
+    return 1;
+}
+
 // The watch-list format keys games by their root boot executable (up to 15 chars).
+// Keep the serial safe as a filename component and reject nested paths, malformed
+// ISO version suffixes and names that cannot be represented by the RA watch-list key.
 static int discIdentity(char *bootPath, char *startup, int (*progress)(void))
 {
-    const char *name, *end;
+    const char *name, *end, *version;
     size_t len;
+    int result;
+    if (bootPath == NULL || startup == NULL)
+        return -1;
+    bootPath[0] = startup[0] = '\0';
     // Returned verbatim so SYS_DISC_CANCELLED survives: a user-ended wait must not surface as a
     // disc error here any more than it does on the plain Launch Disc path.
-    int result = sysGetDiscBootPath(bootPath, 64, progress);
+    result = sysGetDiscBootPath(bootPath, 64, progress);
     if (result < 0)
         return result;
     if (strncmp(bootPath, "cdrom0:", 7) != 0)
@@ -55,10 +106,30 @@ static int discIdentity(char *bootPath, char *startup, int (*progress)(void))
     name = bootPath + 7;
     if (*name == '\\' || *name == '/')
         name++;
+    if (*name == '\\' || *name == '/' || *name == '\0')
+        return -1;
     end = strchr(name, ';');
     len = end ? (size_t)(end - name) : strlen(name);
     if (len == 0 || len >= 16 || memchr(name, '\\', len) || memchr(name, '/', len))
         return -1;
+    if (end != NULL) {
+        version = end + 1;
+        if (*version == '\0')
+            return -1;
+        while (*version != '\0') {
+            if (*version < '0' || *version > '9')
+                return -1;
+            version++;
+        }
+    }
+    if ((len == 1 && name[0] == '.') || (len == 2 && name[0] == '.' && name[1] == '.'))
+        return -1;
+    for (size_t i = 0; i < len; i++) {
+        const char ch = name[i];
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.'))
+            return -1;
+    }
     memcpy(startup, name, len);
     startup[len] = '\0';
     return 0;
@@ -97,6 +168,7 @@ void DiscSupport::checkWorker()
 {
     char bootPath[64], startup[16], prefix[120], hash[33], info[96], info2[96];
     int result;
+    invalidateCheck();
     auto releaseBusy = raii::scopeExit([this] { busy_ = 0; }); // every exit clears the busy latch
     if (discSupportPrefix(prefix, sizeof(prefix)) < 0) {
         host::ui().raNotice(_l(_STR_RA_DISC_HOME_ERROR), NULL);
@@ -120,9 +192,18 @@ void DiscSupport::checkWorker()
     }
     raHashLogAdd("(disc)", startup, hash);
     result = raAskPC(hash, startup, prefix, info, sizeof(info), info2, sizeof(info2));
-    if (result == 0)
+    if (result == 0) {
+        // A legacy list without RAH1 may still serve ordinary image launches, but it
+        // must never authorize a physical-disc launch by serial alone.
+        if (GetWatchCount() <= 0 || !discHashEqual(hash, GetWatchHash())) {
+            raHashStep("8x-disc-watch-hash-missing-or-mismatch");
+            host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), _l(_STR_RA_TRY_AGAIN));
+            return;
+        }
+        rememberCheck(bootPath, startup, hash);
         host::ui().raNotice(info[0] ? info : _l(_STR_RA_SUPPORTED),
                         info2[0] ? info2 : _l(_STR_RA_START_TO_TRACK));
+    }
     else if (result == 1)
         host::ui().raNotice(_l(_STR_RA_UNKNOWN_IMAGE), hash);
     else if (result == -7)
@@ -167,17 +248,54 @@ void discLaunch(int (*progress)(void))
             host::ui().raNotice(_l(_STR_DISC_LAUNCH_ERR), NULL);
         return;
     }
+    if (!gDiscSupport.matchesCheck(bootPath, startup)) {
+        host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
+        return;
+    }
     if (discSupportPrefix(prefix, sizeof(prefix)) < 0) {
         host::ui().raNotice(_l(_STR_RA_DISC_HOME_ERROR), NULL);
         return;
     }
-    if (sbLoadWatchList(prefix, startup) <= 0) {
+
+    // Prepare the physical-disc core BEFORE loading the RA list. Unlike the
+    // ordinary PADEMU disc path, preserve the current-session list: xeRAbora
+    // may have returned a valid RAH1 list that could not be persisted (RA_WL_NOT_SAVED).
+    host::launch().discCorePrepare(false);
+    if (sbLoadWatchList(prefix, startup) <= 0 || GetWatchCount() <= 0) {
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
     }
-    sbEnsureIgrUsbDrivers(0); // before the MMCE switch below, so mc0: is still the boot card
+    // sbLoadWatchList() brings up the in-game network and may clear the list
+    // when the link/NIC/Caduceus session is no longer usable. Recheck both the
+    // list and its RAH1 identity AFTER that operation, not before it.
+    if (!discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+        raHashStep("8x-disc-watch-hash-changed-before-launch");
+        host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
+        return;
+    }
+
+#ifdef PADEMU
+    const int previousEnable = gEnablePadEmu;
+    const int previousPad = gPadEmuSettings;
+    const int previousMacros = gPadMacroSettings;
+    unsigned int pad = 0, macros = 0;
+    const bool savedPadEmu = host::launch().discPadEmuDefaults(pad, macros);
+    const bool padEmuDisc = savedPadEmu && (pad & 0xFF) <= 1;
+    // Never inherit the previous game's runtime PADEMU state on a disc launch.
+    gEnablePadEmu = padEmuDisc ? 1 : 0;
+    gPadEmuSettings = padEmuDisc ? (int)pad : 0;
+    gPadMacroSettings = padEmuDisc ? (int)macros : 0;
+#endif
+
     mmceSendGameID(startup, NULL, 0);
     host::app().deinit(NO_EXCEPTION, IO_MODE_SELECTED_ALL);
-    // Keep PS2LOGO's disc-authentication path; the EE core supplies telemetry.
-    sysLaunchLoaderElf(startup, "DISC_MODE", 0, NULL, 0, NULL, 1, 0);
+    // Keep PS2LOGO's disc-authentication path and pass the exact BOOT2 path
+    // (including any ISO version suffix), not a reconstructed ;1 basename.
+    sysLaunchLoaderElf(startup, "DISC_MODE", 0, NULL, 0, NULL, 1, 0, bootPath);
+#ifdef PADEMU
+    // A successful handoff never returns. Restore globals if the loader refuses it.
+    gEnablePadEmu = previousEnable;
+    gPadEmuSettings = previousPad;
+    gPadMacroSettings = previousMacros;
+#endif
 }
