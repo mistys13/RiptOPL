@@ -48,15 +48,18 @@ public:
     {
         checked_ = 0;
         checkedGeneration_ = 0;
+        checkedLegacy_ = 0;
         checkedBootPath_[0] = checkedStartup_[0] = checkedHash_[0] = '\0';
     }
 
-    void rememberCheck(const char *bootPath, const char *startup, const char *hash, unsigned int generation)
+    void rememberCheck(const char *bootPath, const char *startup, const char *hash,
+                        unsigned int generation, int legacy)
     {
         snprintf(checkedBootPath_, sizeof(checkedBootPath_), "%s", bootPath);
         snprintf(checkedStartup_, sizeof(checkedStartup_), "%s", startup);
         snprintf(checkedHash_, sizeof(checkedHash_), "%s", hash);
         checkedGeneration_ = generation;
+        checkedLegacy_ = legacy;
         checked_ = 1; // publish only after all identity fields and generation are complete
     }
 
@@ -68,6 +71,7 @@ public:
     }
 
     const char *checkedHash() const { return checkedHash_; }
+    int checkedLegacy() const { return checkedLegacy_; }
 
 private:
     volatile int busy_ = 0;
@@ -75,6 +79,7 @@ private:
     volatile unsigned int generation_ = 0;
     volatile unsigned int queuedGeneration_ = 0;
     volatile unsigned int checkedGeneration_ = 0;
+    volatile int checkedLegacy_ = 0;
     char checkedBootPath_[64] = {};
     char checkedStartup_[16] = {};
     char checkedHash_[33] = {};
@@ -248,7 +253,8 @@ void DiscSupport::checkWorker()
     if (result == 0) {
         // A legacy list without RAH1 may still serve ordinary image launches, but it
         // must never authorize a physical-disc launch by serial alone.
-        if (GetWatchCount() <= 0 || !discHashEqual(hash, GetWatchHash())) {
+        const char *watchHash = GetWatchHash();
+        if (GetWatchCount() <= 0 || (watchHash[0] != '\0' && !discHashEqual(hash, watchHash))) {
             ClearWatchList();
             raHashStep("8x-disc-watch-hash-missing-or-mismatch");
             host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), _l(_STR_RA_TRY_AGAIN));
@@ -258,7 +264,10 @@ void DiscSupport::checkWorker()
             ClearWatchList();
             return;
         }
-        rememberCheck(bootPath, startup, hash, generation);
+        // A legacy PC response has no RAH1 tail. It is trusted only for this
+        // live RAQ1 session (the request carried the freshly computed disc hash),
+        // never as a reusable cached watch-list authorization.
+        rememberCheck(bootPath, startup, hash, generation, watchHash[0] == '\0');
         host::ui().raNotice(info[0] ? info : _l(_STR_RA_SUPPORTED),
                         info2[0] ? info2 : _l(_STR_RA_START_TO_TRACK));
     }
@@ -330,7 +339,8 @@ void discLaunch(int (*progress)(void))
     // Prepare the physical-disc core without clearing the just-authenticated
     // in-memory watch list. RA_WL_NOT_SAVED is still a valid current-session list.
     host::launch().discCorePrepare(false);
-    if (GetWatchCount() <= 0 || !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+    if (GetWatchCount() <= 0 ||
+        (!gDiscSupport.checkedLegacy() && !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash()))) {
         ClearWatchList();
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
@@ -345,7 +355,8 @@ void discLaunch(int (*progress)(void))
     // continue as a normal, untracked physical-disc launch; the EE loader sees
     // zero watch entries and omits the RA telemetry modules. If a list remains,
     // it must still be bound to the exact checked image.
-    if (GetWatchCount() > 0 && !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+    if (GetWatchCount() > 0 && !gDiscSupport.checkedLegacy() &&
+        !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
         ClearWatchList();
         raHashStep("8x-disc-watch-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
