@@ -253,6 +253,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
 test=r'''
 static void reset_launch(void) {
     prepared=0;network_drop=0;load_result=1;load_hash_mode=0;
+    watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
 }
