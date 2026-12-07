@@ -2493,7 +2493,9 @@ void menuHandleInputMenu()
         if (id == MENU_RA_ACHIEVEMENTS) {
             menuOpenAchievements(NULL);
         } else if (id == MENU_RA_DISC_CHECK) {
-            if (discCheckSupportDeferred())
+            if (discCheckCancel())
+                guiShowRANotice(_l(_STR_RA_DISC_CHECKING), _l(_STR_RA_TRY_AGAIN));
+            else if (discCheckSupportDeferred())
                 guiShowRANotice(_l(_STR_RA_DISC_CHECKING), NULL);
             else
                 guiShowRANotice(_l(_STR_RA_CHECK_RUNNING), NULL);
