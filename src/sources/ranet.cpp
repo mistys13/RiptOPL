@@ -171,12 +171,15 @@ int raAskPC(const char *hash, const char *serial, const char *savepath,
 int raAskPCCancellable(const char *hash, const char *serial, const char *savepath,
                        char *info, int infosz, char *info2, int info2sz, int (*cancel)(void))
 {
-    if (cancel != NULL && cancel())
+    if (cancel != NULL && cancel()) {
+        gRanet.forgetPeer();
         return RA_NET_CANCELLED;
+    }
     int result = gRanet.askPc(hash, serial, savepath, info, infosz, info2, info2sz, NULL, cancel);
     // askPc checks the generation during each poll/chunk and immediately before
     // installing the list. Keep this final guard as a defence against a late reply.
     if (cancel != NULL && cancel()) {
+        gRanet.forgetPeer();
         ClearWatchList();
         return RA_NET_CANCELLED;
     }
@@ -195,7 +198,18 @@ int raNetTestLink(char *line1, int sz1, char *line2, int sz2)
 
 int raNetTestLinkCancellable(char *line1, int sz1, char *line2, int sz2, int (*cancel)(void))
 {
-    return gRanet.netTestLink(line1, sz1, line2, sz2, cancel);
+    int result = gRanet.netTestLink(line1, sz1, line2, sz2, cancel);
+    if (cancel != NULL && cancel()) {
+        gRanet.forgetPeer();
+        ClearWatchList();
+        return RA_NET_CANCELLED;
+    }
+    return result;
+}
+
+void raNetForgetPeer(void)
+{
+    gRanet.forgetPeer();
 }
 
 void raNetQuickFirstContact(int on)
