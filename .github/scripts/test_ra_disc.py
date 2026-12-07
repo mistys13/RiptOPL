@@ -187,7 +187,7 @@ enum { '''+', '.join(labels)+''' };
 enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
 static int launched, torn_down, queue_count, prepared, prepare_calls;
-static int network_drop, network_hash_mode, network_calls, ask_result, hash_mismatch_on_check;
+static int network_drop, network_hash_mode, network_calls, ask_result, hash_mismatch_on_check, launch_hash_mismatch;
 static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
 static const char *disc_hash="0123456789abcdef0123456789abcdef";
 static const char *other_hash="ffffffffffffffffffffffffffffffff";
@@ -211,7 +211,9 @@ static const char *GetWatchHash(void) {return watch_hash;}
 static int raHashDisc(const char *p,const char *s,char *h) {
     assert(p!=NULL && !strcmp(s,"SLUS_201.74"));
     if (probe_result<0) return -1;
-    strcpy(h,disc_hash);return 0;
+    if (launch_hash_mismatch) {strcpy(h,other_hash);launch_hash_mismatch=0;}
+    else strcpy(h,disc_hash);
+    return 0;
 }
 static void raHashLogAdd(const char *p,const char *s,const char *h) {(void)p;(void)s;(void)h;}
 static int raAskPC(const char*h,const char*s,const char*p,char*i,int n,char*j,int m) {
@@ -258,7 +260,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
 '''
 test=r'''
 static void reset_launch(void) {
-    prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;
+    prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;launch_hash_mismatch=0;
     watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
@@ -303,6 +305,10 @@ int main(void) {
     hash_mismatch_on_check=0;
     assert(discCheckSupportDeferred());queued_worker();
     assert(watch_count==1 && !strcmp(watch_hash,disc_hash));
+
+    /* Same BOOT2 path and serial do not authorize a different executable image. */
+    reset_launch();launch_hash_mismatch=1;discLaunch(NULL);
+    assert(!launched && !torn_down && network_calls==0);
 
     /* A changed BOOT2 path or serial invalidates the checked disc identity. */
     reset_launch();probe_path="cdrom0:\\SLUS_201.74;1";discLaunch(NULL);assert(!launched);
