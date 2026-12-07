@@ -187,8 +187,7 @@ enum { '''+', '.join(labels)+''' };
 enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
 static int launched, torn_down, queue_count, prepared, prepare_calls;
-static int network_drop, load_result=1, ask_result, hash_mismatch_on_check;
-static int load_hash_mode;
+static int network_drop, network_hash_mode, network_calls, ask_result, hash_mismatch_on_check;
 static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
 static const char *disc_hash="0123456789abcdef0123456789abcdef";
 static const char *other_hash="ffffffffffffffffffffffffffffffff";
@@ -227,13 +226,12 @@ static int raAskPC(const char*h,const char*s,const char*p,char*i,int n,char*j,in
 static void raHashLogClose(void) {}
 static void (*queued_worker)(void);
 static int ioPutRequest(int mode,void *fn) {(void)mode;queue_count++;queued_worker=(void (*)(void))fn;return queued_result;}
-static int sbLoadWatchList(const char *p,const char *s) {
+static void raLaunchNetworkUp(void) {
     assert(prepared==1);
-    assert(!strcmp(p,"mc0:/OPL/") && !strcmp(s,"SLUS_201.74"));
+    network_calls++;
     if (network_drop) {watch_count=0;watch_hash[0]='\\0';}
-    else if (load_hash_mode==1) watch_hash[0]='\\0';
-    else if (load_hash_mode==2) strcpy(watch_hash,other_hash);
-    return load_result;
+    else if (network_hash_mode==1) watch_hash[0]='\\0';
+    else if (network_hash_mode==2) strcpy(watch_hash,other_hash);
 }
 static void discCorePrepare(bool clearRaWatchList) {
     prepare_calls++;prepared=1;
@@ -260,7 +258,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
 '''
 test=r'''
 static void reset_launch(void) {
-    prepared=0;network_drop=0;load_result=1;load_hash_mode=0;
+    prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;
     watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
@@ -316,13 +314,13 @@ int main(void) {
     reset_launch();discLaunch(NULL);assert(!launched && !torn_down);
     probe_result=0;
 
-    /* Network bring-up can clear the list after sbLoadWatchList reports a hit. */
-    reset_launch();network_drop=1;discLaunch(NULL);assert(!launched && !torn_down && prepared==1);
-    network_drop=0;
-    /* Missing or mismatched RAH1 after load is rejected too. */
-    reset_launch();load_hash_mode=1;discLaunch(NULL);assert(!launched && !torn_down);
-    reset_launch();load_hash_mode=2;discLaunch(NULL);assert(!launched && !torn_down);
-    reset_launch();load_result=0;discLaunch(NULL);assert(!launched && !torn_down);
+    /* Network bring-up preserves the in-memory RAH1 list on success, but clears it
+       when the link/NIC/Caduceus session is unusable. */
+    reset_launch();network_drop=1;discLaunch(NULL);
+    assert(!launched && !torn_down && prepared==1 && network_calls==1);
+    /* Any unexpected mutation/replacement of the list during network handoff is rejected. */
+    reset_launch();network_hash_mode=1;discLaunch(NULL);assert(!launched && !torn_down && network_calls==1);
+    reset_launch();network_hash_mode=2;discLaunch(NULL);assert(!launched && !torn_down && network_calls==1);
 
     /* A valid in-memory RAH1 list remains launchable even when its file was not saved. */
     reset_launch(); /* the test list is memory-only, as with RA_WL_NOT_SAVED */
