@@ -39,10 +39,11 @@ static bool reserved;
 int Ranet::nicReserved() {return reserved;}
 int Ranet::openPcLink(char *address,int,unsigned char ip[4]) {strcpy(address," 192.168.1.10 18195");memset(ip,0,4);return reserved ? RA_LINK_BUSY : 7;}
 void Ranet::broadcastTarget(sockaddr_in *to) {to->sin_addr.s_addr=~0u;}
-int Ranet::pcTarget(int,sockaddr_in*,const char*,char*,int) {return 0;}
+int Ranet::pcTarget(int,sockaddr_in*,const char*,char*,int,int (*cancel)(void)) {(void)cancel;return 0;}
 void Ranet::forgetPeer() {}
 void Ranet::rememberPeer(unsigned int) {}
-int Ranet::ask(int, sockaddr_in*, const char *req, char *out, int max, int attempts) {
+int Ranet::ask(int, sockaddr_in*, const char *req, char *out, int max, int attempts, int (*cancel)(void)) {
+    (void)cancel;
     assert(attempts == (!strncmp(req, "RAG1 ", 5) && gRAMode == RA_MODE_XERABORA ? 60 : 12));
     if(cursor==(int)replies.size())return -1;
     const auto &reply=replies[cursor++];assert(reply.size()<(unsigned)max);
