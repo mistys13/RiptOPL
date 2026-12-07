@@ -298,6 +298,9 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
     assert(!strcmp(s,"SLUS_201.74") && !strcmp(m,"DISC_MODE"));
     assert(!n && !p && !k && !q && logo==1 && flags==0);
     assert(!strcmp(path,probe_path));launch_path_ok=1;
+    if (torn_down!=1 || watch_count!=expected_watch_count)
+        fprintf(stderr,"launch #%d state: torn_down=%d watch_count=%d expected_watch_count=%d\\n",
+                launched+1,torn_down,watch_count,expected_watch_count);
     assert(torn_down==1 && watch_count==expected_watch_count);
     assert(gEnablePadEmu==expected_pad_enable && gPadEmuSettings==expected_pad_settings &&
            gPadMacroSettings==expected_pad_macros);
