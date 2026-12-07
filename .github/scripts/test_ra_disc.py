@@ -302,6 +302,11 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
     launched++;
 }
 '''
+prefix += r'''
+#include <stdlib.h>
+#undef assert
+#define assert(expr) do { if (!(expr)) { fprintf(stderr, "RA disc launch assertion at %s:%d: %s\\n", __FILE__, __LINE__, #expr); fflush(stderr); abort(); } } while (0)
+'''
 test=r'''
 static void reset_launch(void) {
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;launch_hash_mismatch=0;
