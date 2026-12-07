@@ -31,6 +31,16 @@ class DiscSupport
 public:
     int checkBusy() { return busy_ || sbHashGameBusy() || achievementsBusy(); }
     int checkSupportDeferred();
+    int cancelCheck()
+    {
+        if (!busy_)
+            return 0;
+        if (++generation_ == 0)
+            ++generation_;
+        return 1;
+    }
+    int checkCurrent(unsigned int generation) const { return generation_ == generation; }
+    unsigned int queuedGeneration() const { return queuedGeneration_; }
     void launch(int (*progress)(void));
     void checkWorker();
 
@@ -59,12 +69,19 @@ public:
 private:
     volatile int busy_ = 0;
     volatile int checked_ = 0;
+    volatile unsigned int generation_ = 0;
+    volatile unsigned int queuedGeneration_ = 0;
     char checkedBootPath_[64] = {};
     char checkedStartup_[16] = {};
     char checkedHash_[33] = {};
 };
 
 static DiscSupport gDiscSupport;
+
+static int discCheckCancelled(void)
+{
+    return !gDiscSupport.checkCurrent(gDiscSupport.queuedGeneration());
+}
 
 // Compare the RAH1 tail with the exact image hash checked by the PC. RAH1 permits
 // upper- or lower-case hex, while rcheevos emits lower-case MD5.
@@ -156,7 +173,11 @@ int DiscSupport::checkSupportDeferred()
 {
     if (checkBusy())
         return 0;
-    invalidateCheck(); // a new attempt supersedes the previous disc identity, even if queuing fails
+    invalidateCheck();
+    ClearWatchList();
+    if (++generation_ == 0)
+        ++generation_;
+    queuedGeneration_ = generation_;
     busy_ = 1;
     if (ioPutRequest(IO_CUSTOM_SIMPLEACTION, reinterpret_cast<void *>(&discCheckWorker)) != IO_OK) {
         busy_ = 0;
@@ -168,11 +189,23 @@ int DiscSupport::checkSupportDeferred()
 void DiscSupport::checkWorker()
 {
     char bootPath[64], startup[16], prefix[120], hash[33], info[96], info2[96];
+    const unsigned int generation = queuedGeneration_;
     int result;
     invalidateCheck();
     auto releaseBusy = raii::scopeExit([this] { busy_ = 0; }); // every exit clears the busy latch
+    if (!checkCurrent(generation)) {
+        ClearWatchList();
+        return;
+    }
     if (discSupportPrefix(prefix, sizeof(prefix)) < 0) {
         host::ui().raNotice(_l(_STR_RA_DISC_HOME_ERROR), NULL);
+        return;
+    }
+    // Prepare the physical-disc core and clear stale RA state before hashing or
+    // asking the PC. This also fetches the IGR USB drivers while mc0: is available.
+    host::launch().discCorePrepare(true);
+    if (!checkCurrent(generation)) {
+        ClearWatchList();
         return;
     }
     raHashLogOpen(prefix);
@@ -185,14 +218,24 @@ void DiscSupport::checkWorker()
         host::ui().raNotice(_l(_STR_DISC_LAUNCH_ERR), NULL);
         return;
     }
-    // A failed re-check must not keep a stale set for this serial in memory.
-    ClearWatchList();
-    if (raHashDisc(bootPath, startup, hash) < 0) {
+    // Hash on the I/O worker. The generation callback stops long reads when
+    // the user cancels this check from the menu.
+    int hashResult = raHashDisc(bootPath, startup, hash, &discCheckCancelled);
+    if (hashResult == RA_HASH_CANCELLED || !checkCurrent(generation)) {
+        ClearWatchList();
+        return;
+    }
+    if (hashResult < 0) {
         host::ui().raNotice(_l(_STR_RA_DISC_HASH_FAILED), NULL);
         return;
     }
     raHashLogAdd("(disc)", startup, hash);
-    result = raAskPC(hash, startup, prefix, info, sizeof(info), info2, sizeof(info2));
+    result = raAskPCCancellable(hash, startup, prefix, info, sizeof(info), info2, sizeof(info2),
+                                 &discCheckCancelled);
+    if (result == -10 || !checkCurrent(generation)) {
+        ClearWatchList();
+        return;
+    }
     if (result == 0) {
         // A legacy list without RAH1 may still serve ordinary image launches, but it
         // must never authorize a physical-disc launch by serial alone.
@@ -233,6 +276,11 @@ int discCheckSupportDeferred(void)
     return gDiscSupport.checkSupportDeferred();
 }
 
+int discCheckCancel(void)
+{
+    return gDiscSupport.cancelCheck();
+}
+
 void discLaunch(int (*progress)(void))
 {
     char bootPath[64], startup[16], currentHash[33];
@@ -257,8 +305,10 @@ void discLaunch(int (*progress)(void))
     // BOOT2 and serial can stay identical when a different disc revision is inserted.
     // Rehash the actual executable at launch so the check authorizes this exact image,
     // not merely a matching filename.
-    if (raHashDisc(bootPath, startup, currentHash) < 0 ||
-        !discHashEqual(currentHash, gDiscSupport.checkedHash())) {
+    int hashResult = raHashDisc(bootPath, startup, currentHash, progress);
+    if (hashResult == RA_HASH_CANCELLED)
+        return;
+    if (hashResult < 0 || !discHashEqual(currentHash, gDiscSupport.checkedHash())) {
         ClearWatchList();
         raHashStep("8x-disc-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
