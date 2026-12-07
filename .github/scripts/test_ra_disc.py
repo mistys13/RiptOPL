@@ -285,6 +285,11 @@ int main(void) {
     gRATelemetry=1;reset_launch();discLaunch(NULL);assert(!launched && !torn_down); /* no completed check yet */
     queued_worker();assert(!discCheckBusy() && watch_count==1 && !strcmp(watch_hash,disc_hash));
 
+    /* A new attempt supersedes the old authorization even when the IO queue refuses it. */
+    queued_result=-1;assert(!discCheckSupportDeferred() && !discCheckBusy());
+    reset_launch();discLaunch(NULL);assert(!launched && !torn_down);
+    queued_result=IO_OK;assert(discCheckSupportDeferred());queued_worker();
+
     /* A failed/legacy RAH1 response cannot authorize a disc by serial alone. */
     hash_mismatch_on_check=1;
     assert(discCheckSupportDeferred());queued_worker();
