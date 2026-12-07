@@ -820,7 +820,7 @@ int Ranet::askPc(const char *hash, const char *serial, const char *savepath,
    the adapter stays off in the game, SMAP never sends, and nothing reaches the PC. Bringing the
    network up here is what the link test did by accident. It also settles the console's own
    address, DHCP included, which sysLaunchLoaderElf reads next (netGetConfig only knows it once
-   the stack has run). Called by sbLoadWatchList once a launch has a list; a no-op otherwise.
+   the stack has run). Called by sbLoadWatchList and physical-disc launch after validating its current-session RAH1 list; a no-op otherwise.
 
    Without a usable network -- no cable, no adapter, no address or DHCP lease -- the launch goes
    ahead untracked instead.
