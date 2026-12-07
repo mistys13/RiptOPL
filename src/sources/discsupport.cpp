@@ -275,13 +275,17 @@ void discLaunch(int (*progress)(void))
     // RA_WL_NOT_SAVED. Bring up only the network; this preserves the authenticated
     // list on success and the network layer clears it when tracking is unsafe.
     raLaunchNetworkUp();
-    // Network bring-up can clear or invalidate the list (no link, busy NIC, or
-    // offline Caduceus). Recheck both count and exact image identity afterwards.
-    if (GetWatchCount() <= 0 || !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
+    // Network bring-up clears the list when tracking is unsafe. In that case
+    // continue as a normal, untracked physical-disc launch; the EE loader sees
+    // zero watch entries and omits the RA telemetry modules. If a list remains,
+    // it must still be bound to the exact checked image.
+    if (GetWatchCount() > 0 && !discHashEqual(gDiscSupport.checkedHash(), GetWatchHash())) {
         raHashStep("8x-disc-watch-hash-changed-before-launch");
         host::ui().raNotice(_l(_STR_RA_DISC_CHECK_FIRST), NULL);
         return;
     }
+    if (GetWatchCount() <= 0)
+        raHashStep("8x-disc-network-unavailable-untracked");
 
 #ifdef PADEMU
     const int previousEnable = gEnablePadEmu;
