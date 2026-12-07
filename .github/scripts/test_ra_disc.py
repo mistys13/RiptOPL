@@ -188,6 +188,8 @@ enum { IO_CUSTOM_SIMPLEACTION, IO_OK, NO_EXCEPTION, IO_MODE_SELECTED_ALL };
 static int gRATelemetry, image_busy, probe_result, watch_count, queued_result=IO_OK;
 static int launched, torn_down, queue_count, prepared, prepare_calls;
 static int network_drop, network_hash_mode, network_calls, ask_result, hash_mismatch_on_check, launch_hash_mismatch;
+static int cancel_on_hash, cancel_on_ask;
+int discCheckCancel(void);
 static const char *probe_path="cdrom0:\\\\SLUS_201.74;2", *home="mc0:/OPL";
 static const char *disc_hash="0123456789abcdef0123456789abcdef";
 static const char *other_hash="ffffffffffffffffffffffffffffffff";
@@ -208,20 +210,34 @@ static void raHashSetStepLog(void(*f)(const char*)) {(void)f;}
 static void ClearWatchList(void) {watch_count=0;watch_hash[0]='\\0';}
 static int GetWatchCount(void) {return watch_count;}
 static const char *GetWatchHash(void) {return watch_hash;}
-static int raHashDisc(const char *p,const char *s,char *h) {
+static int raHashDisc(const char *p,const char *s,char *h,int(*cancel)(void)) {
     assert(p!=NULL && !strcmp(s,"SLUS_201.74"));
+    if (cancel != NULL) assert(prepared==1); /* worker preparation precedes hashing */
+    if (cancel_on_hash) {
+        cancel_on_hash=0;
+        assert(discCheckCancel()==1 && cancel != NULL && cancel());
+        return RA_HASH_CANCELLED;
+    }
+    if (cancel != NULL && cancel()) return RA_HASH_CANCELLED;
     if (probe_result<0) return -1;
     if (launch_hash_mismatch) {strcpy(h,other_hash);launch_hash_mismatch=0;}
     else strcpy(h,disc_hash);
     return 0;
 }
 static void raHashLogAdd(const char *p,const char *s,const char *h) {(void)p;(void)s;(void)h;}
-static int raAskPC(const char*h,const char*s,const char*p,char*i,int n,char*j,int m) {
+static int raAskPCCancellable(const char*h,const char*s,const char*p,char*i,int n,char*j,int m,int(*cancel)(void)) {
     (void)s;(void)p;(void)i;(void)n;(void)j;(void)m;
+    assert(prepared==1); /* discCorePrepare(true) must precede RAQ1 */
+    if (cancel != NULL && cancel()) return -10;
     if (ask_result==0) {
         watch_count=1;
         strcpy(watch_hash,hash_mismatch_on_check ? other_hash : h);
         /* The in-memory RAH1 remains valid even when RA_WL_NOT_SAVED is reported. */
+    }
+    if (cancel_on_ask) {
+        cancel_on_ask=0;
+        assert(discCheckCancel()==1 && cancel != NULL && cancel());
+        return -10; /* simulate a late RAQ1 reply after cancellation */
     }
     return ask_result;
 }
@@ -262,6 +278,7 @@ static void sysLaunchLoaderElf(const char*s,const char*m,int n,void*p,int k,void
 test=r'''
 static void reset_launch(void) {
     prepared=0;network_drop=0;network_hash_mode=0;network_calls=0;launch_hash_mismatch=0;
+    cancel_on_hash=cancel_on_ask=0;
     expected_watch_count=1;watch_count=1;strcpy(watch_hash,disc_hash);
     torn_down=0;launch_path_ok=0;expected_pad_enable=0;
     expected_pad_settings=expected_pad_macros=0;
@@ -293,6 +310,16 @@ int main(void) {
     assert(!discCheckSupportDeferred());
     gRATelemetry=1;reset_launch();discLaunch(NULL);assert(!launched && !torn_down); /* no completed check yet */
     queued_worker();assert(!discCheckBusy() && watch_count==1 && !strcmp(watch_hash,disc_hash));
+
+    /* Cancel during physical-disc hashing: stop the chunk reader and discard the generation. */
+    assert(discCheckSupportDeferred());cancel_on_hash=1;queued_worker();
+    assert(!discCheckBusy() && watch_count==0 && watch_hash[0]=='\\0');
+    /* Cancel after RAQ1 has populated memory: the late result must be cleared before busy releases. */
+    assert(discCheckSupportDeferred());cancel_on_ask=1;queued_worker();
+    assert(!discCheckBusy() && watch_count==0 && watch_hash[0]=='\\0');
+    /* A fresh generation after cancellation can still complete normally. */
+    assert(discCheckSupportDeferred());queued_worker();
+    assert(!discCheckBusy() && watch_count==1 && !strcmp(watch_hash,disc_hash));
 
     /* A new attempt supersedes the old authorization even when the IO queue refuses it. */
     queued_result=-1;assert(!discCheckSupportDeferred() && !discCheckBusy());
